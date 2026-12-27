@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sageBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f4f7f4"/>
+      <stop offset="52%" stop-color="#f7f8f5"/>
+      <stop offset="100%" stop-color="#f5f7f3"/>
+    </linearGradient>
+    <radialGradient id="bambooMist" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#b7d1be" stop-opacity="0.55"/>
+      <stop offset="58%" stop-color="#d5e5d9" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#f4f7f4" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sunDew" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#e8dfc4" stop-opacity="0.48"/>
+      <stop offset="60%" stop-color="#f3eee0" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#f4f7f4" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="sageBlur" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="46"/>
+    </filter>
+  </defs>
+  <style>
+    .g1 { animation: breeze1 24s ease-in-out infinite alternate; }
+    .g2 { animation: breeze2 30s ease-in-out infinite alternate; }
+    @keyframes breeze1 {
+      0%   { transform: translate(-60px, -18px) scale(1); }
+      100% { transform: translate(70px, 26px) scale(1.08); }
+    }
+    @keyframes breeze2 {
+      0%   { transform: translate(55px, 22px) scale(1.05); }
+      100% { transform: translate(-65px, -22px) scale(0.96); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .g1, .g2 { animation: none !important; }
+    }
+  </style>
+  <rect width="1920" height="1080" fill="url(#sageBg)"/>
+  <g filter="url(#sageBlur)">
+    <ellipse class="g1" cx="560" cy="270" rx="680" ry="370" fill="url(#bambooMist)"/>
+    <ellipse class="g2" cx="1380" cy="320" rx="660" ry="360" fill="url(#sunDew)"/>
+  </g>
+</svg>

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="acBg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#040812"/><stop offset="100%" stop-color="#080d16"/>
+    </linearGradient>
+    <linearGradient id="acC1" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0"/>
+      <stop offset="45%" stop-color="#34d399" stop-opacity="0.46"/>
+      <stop offset="80%" stop-color="#22d3ee" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#040812" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="acC2" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#8b5cf6" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#a78bfa" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#040812" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="acBl" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="38"/></filter>
+  </defs>
+  <style>
+    .c1 { animation: acSway1 19s ease-in-out infinite alternate; }
+    .c2 { animation: acSway2 25s ease-in-out infinite alternate; }
+    @keyframes acSway1 { 0% { transform: translateX(-70px) skewX(-6deg); } 100% { transform: translateX(75px) skewX(6deg); } }
+    @keyframes acSway2 { 0% { transform: translateX(65px) skewX(5deg); } 100% { transform: translateX(-65px) skewX(-5deg); } }
+    @media (prefers-reduced-motion: reduce) { .c1, .c2 { animation: none !important; } }
+  </style>
+  <rect width="1920" height="1080" fill="url(#acBg)"/>
+  <g filter="url(#acBl)">
+    <rect class="c1" x="180" y="-40" width="380" height="720" fill="url(#acC1)"/>
+    <rect class="c2" x="680" y="-60" width="460" height="760" fill="url(#acC2)"/>
+    <rect class="c1" x="1220" y="-40" width="420" height="700" fill="url(#acC1)"/>
+  </g>
+</svg>

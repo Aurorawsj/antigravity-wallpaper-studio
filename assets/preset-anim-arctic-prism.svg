@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="apBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#eef6fb"/><stop offset="100%" stop-color="#f7fafc"/>
+    </linearGradient>
+    <linearGradient id="apShaft" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#bae6fd" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#7dd3fc" stop-opacity="0.44"/>
+      <stop offset="100%" stop-color="#bae6fd" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="apBl" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="36"/></filter>
+  </defs>
+  <style>
+    .sh1 { animation: apSlide1 21s ease-in-out infinite alternate; }
+    .sh2 { animation: apSlide2 26s ease-in-out infinite alternate; }
+    @keyframes apSlide1 { 0% { transform: translateX(-160px) rotate(-22deg); } 100% { transform: translateX(180px) rotate(-22deg); } }
+    @keyframes apSlide2 { 0% { transform: translateX(150px) rotate(-22deg); } 100% { transform: translateX(-150px) rotate(-22deg); } }
+    @media (prefers-reduced-motion: reduce) { .sh1, .sh2 { animation: none !important; } }
+  </style>
+  <rect width="1920" height="1080" fill="url(#apBg)"/>
+  <g filter="url(#apBl)">
+    <rect class="sh1" x="340" y="-260" width="460" height="1500" fill="url(#apShaft)"/>
+    <rect class="sh2" x="1080" y="-260" width="520" height="1500" fill="url(#apShaft)"/>
+  </g>
+</svg>

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="fzBg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#080e0b"/><stop offset="100%" stop-color="#0a110e"/>
+    </linearGradient>
+    <radialGradient id="fzOrb" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fde68a" stop-opacity="0.72"/>
+      <stop offset="45%" stop-color="#ca8a04" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#080e0b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="fzMist" cx="50%" cy="35%" r="50%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.16"/><stop offset="100%" stop-color="#080e0b" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <style>
+    .f1 { animation: fzFloat1 15s ease-in-out infinite alternate; }
+    .f2 { animation: fzFloat2 19s ease-in-out 2s infinite alternate; }
+    .f3 { animation: fzFloat1 22s ease-in-out 4s infinite alternate; }
+    @keyframes fzFloat1 { 0% { transform: translate(-35px, 20px); opacity: 0.35; } 100% { transform: translate(45px, -35px); opacity: 0.95; } }
+    @keyframes fzFloat2 { 0% { transform: translate(40px, -20px); opacity: 0.85; } 100% { transform: translate(-45px, 25px); opacity: 0.3; } }
+    @media (prefers-reduced-motion: reduce) { .f1, .f2, .f3 { animation: none !important; } }
+  </style>
+  <rect width="1920" height="1080" fill="url(#fzBg)"/>
+  <rect width="1920" height="1080" fill="url(#fzMist)"/>
+  <circle class="f1" cx="420" cy="340" r="64" fill="url(#fzOrb)"/>
+  <circle class="f2" cx="880" cy="240" r="82" fill="url(#fzOrb)"/>
+  <circle class="f3" cx="1390" cy="320" r="70" fill="url(#fzOrb)"/>
+  <circle class="f1" cx="1140" cy="440" r="46" fill="url(#fzOrb)"/>
+  <circle class="f2" cx="640" cy="460" r="52" fill="url(#fzOrb)"/>
+</svg>

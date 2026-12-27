@@ -5,7 +5,7 @@ import esbuild from 'esbuild';
 const rootDir = process.cwd();
 const outDir = process.argv[2]
   ? path.resolve(process.argv[2])
-  : path.resolve(rootDir, 'dist');
+  : path.resolve('C:/Users/A/.gemini/config/plugins/wallpaper-studio/dist');
 
 fs.mkdirSync(outDir, { recursive: true });
 
@@ -21,7 +21,7 @@ await esbuild.build({
   sourcemap: false,
 });
 
-// 2. Bundle frontend MCP App UI (including @modelcontextprotocol/ext-apps)
+// 2. Bundle frontend MCP App JS (including @modelcontextprotocol/ext-apps/app-with-deps)
 const appBuild = await esbuild.build({
   entryPoints: [path.join(rootDir, 'src', 'app.ts')],
   bundle: true,
@@ -36,6 +36,7 @@ const bundledJs = appBuild.outputFiles[0].text;
 const css = fs.readFileSync(path.join(rootDir, 'src', 'app.css'), 'utf-8');
 const template = fs.readFileSync(path.join(rootDir, 'src', 'app-template.html'), 'utf-8');
 
+// Escape closing </script> inside JS bundle just in case
 const safeJs = bundledJs.replace(/<\/script>/gi, '<\\/script>');
 const finalHtml = template
   .replace('/*__INLINE_CSS__*/', () => css)

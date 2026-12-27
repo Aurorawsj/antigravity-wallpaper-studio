@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="mdSky" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1e1035"/>
+      <stop offset="38%" stop-color="#7c1d3e"/>
+      <stop offset="68%" stop-color="#c2410c"/>
+      <stop offset="100%" stop-color="#140b0c"/>
+    </linearGradient>
+    <radialGradient id="mdSun" cx="50%" cy="54%" r="45%">
+      <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.72"/>
+      <stop offset="45%" stop-color="#ea580c" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#1e1035" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="mdBl" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="34"/></filter>
+  </defs>
+  <style>
+    .glow { animation: mdBreath 16s ease-in-out infinite alternate; }
+    @keyframes mdBreath { 0% { transform: scale(0.95); opacity: 0.8; } 100% { transform: scale(1.08); opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { .glow { animation: none !important; } }
+  </style>
+  <rect width="1920" height="1080" fill="url(#mdSky)"/>
+  <rect class="glow" width="1920" height="1080" fill="url(#mdSun)"/>
+  <g filter="url(#mdBl)" class="glow"><ellipse cx="960" cy="560" rx="680" ry="95" fill="#fde047" opacity="0.34"/></g>
+  <rect x="0" y="640" width="1920" height="440" fill="#12090c" opacity="0.84"/>
+</svg>

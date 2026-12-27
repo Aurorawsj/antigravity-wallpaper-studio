@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="mlA" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#6ee7b7" stop-opacity="0.44"/><stop offset="100%" stop-color="#f5fbf9" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="mlB" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#7dd3fc" stop-opacity="0.46"/><stop offset="100%" stop-color="#f5fbf9" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <style>
+    .lA { animation: ml1 22s ease-in-out infinite alternate; }
+    .lB { animation: ml2 28s ease-in-out infinite alternate; }
+    @keyframes ml1 { 0% { transform: translate(-65px, -18px); } 100% { transform: translate(70px, 28px); } }
+    @keyframes ml2 { 0% { transform: translate(60px, 24px); } 100% { transform: translate(-65px, -22px); } }
+    @media (prefers-reduced-motion: reduce) { .lA, .lB { animation: none !important; } }
+  </style>
+  <rect width="1920" height="1080" fill="#f4faf8"/>
+  <circle class="lA" cx="520" cy="260" r="560" fill="url(#mlA)"/>
+  <circle class="lB" cx="1400" cy="290" r="580" fill="url(#mlB)"/>
+</svg>

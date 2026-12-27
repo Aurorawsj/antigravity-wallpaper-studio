@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="dhSky" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f2dfd0"/><stop offset="50%" stop-color="#f8ede2"/><stop offset="100%" stop-color="#fbf7f2"/>
+    </linearGradient>
+    <linearGradient id="dhDune1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#d99b6c" stop-opacity="0.46"/><stop offset="100%" stop-color="#f8ede2" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="dhDune2" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#c47d50" stop-opacity="0.38"/><stop offset="100%" stop-color="#fbf7f2" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <style>
+    .d1 { animation: dhWave 24s ease-in-out infinite alternate; }
+    @keyframes dhWave { 0% { transform: translateX(-35px); } 100% { transform: translateX(40px); } }
+    @media (prefers-reduced-motion: reduce) { .d1 { animation: none !important; } }
+  </style>
+  <rect width="1920" height="1080" fill="url(#dhSky)"/>
+  <circle cx="520" cy="230" r="68" fill="#fff5eb" opacity="0.82"/>
+  <path class="d1" d="M-80 560 C380 410, 860 630, 1420 460 C1680 385, 1860 440, 2000 490 L2000 1080 L-80 1080 Z" fill="url(#dhDune1)"/>
+  <path d="M-80 690 C480 560, 1080 740, 1980 580 L1980 1080 L-80 1080 Z" fill="url(#dhDune2)"/>
+</svg>

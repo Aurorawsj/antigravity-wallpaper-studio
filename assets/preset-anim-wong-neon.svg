@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="wkBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#14050a"/><stop offset="52%" stop-color="#071918"/><stop offset="100%" stop-color="#12060c"/>
+    </linearGradient>
+    <radialGradient id="wkRed" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#e11d48" stop-opacity="0.62"/>
+      <stop offset="52%" stop-color="#9f1239" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#14050a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="wkTeal" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0d9488" stop-opacity="0.58"/>
+      <stop offset="55%" stop-color="#115e59" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#071918" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="wkGold" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.46"/>
+      <stop offset="100%" stop-color="#14050a" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="wkBl" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="48"/></filter>
+  </defs>
+  <style>
+    .n1 { animation: wk1 18s ease-in-out infinite alternate; }
+    .n2 { animation: wk2 23s ease-in-out infinite alternate; }
+    .n3 { animation: wk3 15s ease-in-out infinite alternate; }
+    @keyframes wk1 { 0% { transform: translate(-80px, -25px) scale(1); } 100% { transform: translate(90px, 35px) scale(1.12); } }
+    @keyframes wk2 { 0% { transform: translate(75px, 20px) scale(1.08); } 100% { transform: translate(-85px, -30px) scale(0.95); } }
+    @keyframes wk3 { 0% { transform: translate(-45px, 30px); opacity: 0.65; } 100% { transform: translate(60px, -25px); opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { .n1, .n2, .n3 { animation: none !important; } }
+  </style>
+  <rect width="1920" height="1080" fill="url(#wkBg)"/>
+  <g filter="url(#wkBl)">
+    <ellipse class="n1" cx="520" cy="290" rx="720" ry="420" fill="url(#wkRed)"/>
+    <ellipse class="n2" cx="1420" cy="310" rx="740" ry="430" fill="url(#wkTeal)"/>
+    <ellipse class="n3" cx="980" cy="220" rx="460" ry="280" fill="url(#wkGold)"/>
+  </g>
+</svg>

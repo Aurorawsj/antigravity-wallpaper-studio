@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="wsWall" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f7f5f0"/><stop offset="100%" stop-color="#ece8df"/>
+    </linearGradient>
+    <linearGradient id="wsBeam" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.92"/><stop offset="100%" stop-color="#fff8eb" stop-opacity="0.1"/>
+    </linearGradient>
+    <filter id="wsBl" x="-15%" y="-15%" width="130%" height="130%"><feGaussianBlur stdDeviation="18"/></filter>
+  </defs>
+  <style>
+    .bm { animation: wsSway 20s ease-in-out infinite alternate; transform-origin: 0px 0px; }
+    @keyframes wsSway { 0% { transform: skewY(-1.5deg) translateX(-18px); } 100% { transform: skewY(1.5deg) translateX(22px); } }
+    @media (prefers-reduced-motion: reduce) { .bm { animation: none !important; } }
+  </style>
+  <rect width="1920" height="1080" fill="url(#wsWall)"/>
+  <g class="bm" filter="url(#wsBl)" fill="url(#wsBeam)">
+    <polygon points="180,0 520,0 980,760 640,760"/>
+    <polygon points="620,0 960,0 1420,760 1080,760"/>
+    <polygon points="1060,0 1380,0 1840,760 1520,760"/>
+  </g>
+</svg>
