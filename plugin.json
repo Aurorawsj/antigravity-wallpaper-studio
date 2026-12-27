@@ -1,0 +1,21 @@
+{
+  "name": "wallpaper-studio",
+  "displayName": "Wallpaper Studio · 壁纸工坊",
+  "version": "1.0.0",
+  "description": "Minimalist interactive wallpaper and paired Dark/Light theme studio for Antigravity Desktop — 16 curated static & animated wallpapers, custom upload with auto-compression & color extraction, and live Home/Chat preview.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "Aurorawsj",
+    "url": "https://github.com/Aurorawsj"
+  },
+  "homepage": "https://github.com/Aurorawsj/antigravity-wallpaper-studio",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Aurorawsj/antigravity-wallpaper-studio"
+  },
+  "suggestedPrompts": [
+    "打开壁纸工坊，挑选并设置我的桌面壁纸",
+    "打开壁纸工坊的上传页面，导入我自己的壁纸图片",
+    "打开壁纸工坊微调深色和浅色模式的壁纸透明度与配色"
+  ]
+}

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="ambBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#faf7f2"/>
+      <stop offset="55%" stop-color="#f7f3eb"/>
+      <stop offset="100%" stop-color="#fbf9f5"/>
+    </linearGradient>
+    <radialGradient id="goldSilk" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#e9c89b" stop-opacity="0.54"/>
+      <stop offset="55%" stop-color="#f2dec0" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#faf7f2" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="roseSilk" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#e8c7cb" stop-opacity="0.44"/>
+      <stop offset="60%" stop-color="#f3dfe1" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#faf7f2" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="ambBlur" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="46"/>
+    </filter>
+  </defs>
+  <style>
+    .a1 { animation: ambA 25s ease-in-out infinite alternate; }
+    .a2 { animation: ambB 31s ease-in-out infinite alternate; }
+    @keyframes ambA {
+      0%   { transform: translate(-55px, -20px) scale(1); }
+      100% { transform: translate(65px, 30px) scale(1.07); }
+    }
+    @keyframes ambB {
+      0%   { transform: translate(60px, 18px) scale(1.04); }
+      100% { transform: translate(-60px, -24px) scale(0.96); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .a1, .a2 { animation: none !important; }
+    }
+  </style>
+  <rect width="1920" height="1080" fill="url(#ambBg)"/>
+  <g filter="url(#ambBlur)">
+    <ellipse class="a1" cx="1280" cy="240" rx="700" ry="380" fill="url(#goldSilk)"/>
+    <ellipse class="a2" cx="540" cy="360" rx="640" ry="360" fill="url(#roseSilk)"/>
+  </g>
+</svg>

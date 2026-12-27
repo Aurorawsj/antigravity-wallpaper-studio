@@ -1,0 +1,31 @@
+{
+  "name": "antigravity-wallpaper-studio",
+  "version": "1.0.0",
+  "description": "Interactive wallpaper and paired Dark/Light theme studio plugin (MCP App + UI Theme) for Antigravity Desktop.",
+  "license": "MIT",
+  "author": "Aurorawsj",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Aurorawsj/antigravity-wallpaper-studio.git"
+  },
+  "keywords": [
+    "antigravity",
+    "antigravity-plugin",
+    "mcp-app",
+    "theme",
+    "wallpaper",
+    "ui-theme"
+  ],
+  "scripts": {
+    "build": "node src/build.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
+    "@modelcontextprotocol/sdk": "^1.27.0",
+    "esbuild": "^0.28.2",
+    "zod": "^4.2.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

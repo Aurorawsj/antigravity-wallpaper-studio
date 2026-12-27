@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="zenSky" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#e9eff2"/>
+      <stop offset="48%" stop-color="#f3f5f6"/>
+      <stop offset="100%" stop-color="#f7f7f5"/>
+    </linearGradient>
+    <radialGradient id="zenLight" cx="50%" cy="32%" r="48%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="55%" stop-color="#dce7ee" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#f7f7f5" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <style>
+    .r1 { animation: ripple 14s ease-out infinite; transform-origin: 960px 360px; }
+    .r2 { animation: ripple 14s ease-out 4.6s infinite; transform-origin: 960px 360px; }
+    .r3 { animation: ripple 14s ease-out 9.2s infinite; transform-origin: 960px 360px; }
+    @keyframes ripple {
+      0%   { transform: scale(0.35); opacity: 0; }
+      18%  { opacity: 0.42; }
+      100% { transform: scale(1.65); opacity: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .r1, .r2, .r3 { animation: none !important; opacity: 0.25; }
+    }
+  </style>
+  <rect width="1920" height="1080" fill="url(#zenSky)"/>
+  <rect width="1920" height="1080" fill="url(#zenLight)"/>
+  <g fill="none" stroke="#647c8c" stroke-width="1.2">
+    <ellipse class="r1" cx="960" cy="360" rx="520" ry="205"/>
+    <ellipse class="r2" cx="960" cy="360" rx="520" ry="205"/>
+    <ellipse class="r3" cx="960" cy="360" rx="520" ry="205"/>
+  </g>
+  <g fill="none" stroke="#8aa0ae" stroke-opacity="0.16" stroke-width="1">
+    <ellipse cx="960" cy="360" rx="220" ry="86"/>
+    <ellipse cx="960" cy="360" rx="420" ry="165"/>
+    <ellipse cx="960" cy="360" rx="680" ry="268"/>
+  </g>
+</svg>

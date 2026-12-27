@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="ecSpace" cx="50%" cy="34%" r="72%">
+      <stop offset="0%" stop-color="#141418"/>
+      <stop offset="55%" stop-color="#0b0c10"/>
+      <stop offset="100%" stop-color="#07080b"/>
+    </radialGradient>
+    <radialGradient id="coronaOuter" cx="50%" cy="35%" r="32%">
+      <stop offset="0%" stop-color="#f3d6a4" stop-opacity="0.34"/>
+      <stop offset="40%" stop-color="#c99e63" stop-opacity="0.14"/>
+      <stop offset="76%" stop-color="#6b5234" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#07080b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="coronaRim" cx="50%" cy="35%" r="15%">
+      <stop offset="68%" stop-color="#0a0b0f" stop-opacity="0"/>
+      <stop offset="86%" stop-color="#f7e2be" stop-opacity="0.58"/>
+      <stop offset="95%" stop-color="#d4a76a" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#07080b" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="ecGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="16"/>
+    </filter>
+  </defs>
+  <style>
+    .corona { animation: ecPulse 14s ease-in-out infinite alternate; transform-origin: 960px 378px; }
+    .ringSlow { animation: ecSpin 120s linear infinite; transform-origin: 960px 378px; }
+    .flare { animation: ecFlare 18s ease-in-out infinite alternate; transform-origin: 960px 378px; }
+    @keyframes ecPulse {
+      0%   { transform: scale(0.97); opacity: 0.78; }
+      100% { transform: scale(1.06); opacity: 1; }
+    }
+    @keyframes ecSpin {
+      from { transform: rotate(0deg); }
+      to   { transform: rotate(360deg); }
+    }
+    @keyframes ecFlare {
+      0%   { transform: rotate(-6deg) scaleX(0.95); opacity: 0.45; }
+      100% { transform: rotate(6deg) scaleX(1.08); opacity: 0.82; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .corona, .ringSlow, .flare { animation: none !important; }
+    }
+  </style>
+  <rect width="1920" height="1080" fill="url(#ecSpace)"/>
+  <g class="corona">
+    <rect width="1920" height="1080" fill="url(#coronaOuter)"/>
+  </g>
+  <g class="flare" filter="url(#ecGlow)">
+    <ellipse cx="960" cy="378" rx="440" ry="38" fill="#f3d6a4" opacity="0.22"/>
+  </g>
+  <g class="ringSlow" fill="none" stroke="#e5cfa8" stroke-opacity="0.1" stroke-width="1">
+    <circle cx="960" cy="378" r="248" stroke-dasharray="180 120 40 90"/>
+    <circle cx="960" cy="378" r="362" stroke-dasharray="240 160 60 130"/>
+    <circle cx="960" cy="378" r="510" stroke-dasharray="140 220 90 190"/>
+  </g>
+  <rect class="corona" width="1920" height="1080" fill="url(#coronaRim)"/>
+  <circle cx="960" cy="378" r="146" fill="#090a0e"/>
+  <circle cx="960" cy="378" r="147" fill="none" stroke="#f7e2be" stroke-opacity="0.34" stroke-width="1.4"/>
+</svg>

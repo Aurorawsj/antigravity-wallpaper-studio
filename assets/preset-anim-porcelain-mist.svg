@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="porcelainBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f6f5f0"/>
+      <stop offset="50%" stop-color="#f4f6f7"/>
+      <stop offset="100%" stop-color="#f8f6f2"/>
+    </linearGradient>
+    <radialGradient id="celadon" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#b8d0cc" stop-opacity="0.58"/>
+      <stop offset="55%" stop-color="#d4e2df" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#f6f5f0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="warmSand" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ead7c3" stop-opacity="0.56"/>
+      <stop offset="55%" stop-color="#f2e6d8" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#f6f5f0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="mistBlue" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#c3d4e6" stop-opacity="0.52"/>
+      <stop offset="60%" stop-color="#dce6f2" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#f6f5f0" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="porcBlur" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="44"/>
+    </filter>
+  </defs>
+  <style>
+    .m1 { animation: drift1 24s ease-in-out infinite alternate; }
+    .m2 { animation: drift2 30s ease-in-out infinite alternate; }
+    .m3 { animation: drift3 27s ease-in-out infinite alternate; }
+    @keyframes drift1 {
+      0%   { transform: translate(-65px, -25px) scale(1); }
+      100% { transform: translate(75px, 35px) scale(1.08); }
+    }
+    @keyframes drift2 {
+      0%   { transform: translate(60px, -20px) scale(1.05); }
+      100% { transform: translate(-70px, 30px) scale(0.96); }
+    }
+    @keyframes drift3 {
+      0%   { transform: translate(-35px, 35px) scale(0.98); }
+      100% { transform: translate(55px, -30px) scale(1.06); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .m1, .m2, .m3 { animation: none !important; }
+    }
+  </style>
+  <rect width="1920" height="1080" fill="url(#porcelainBg)"/>
+  <g filter="url(#porcBlur)">
+    <ellipse class="m1" cx="480" cy="280" rx="640" ry="380" fill="url(#celadon)"/>
+    <ellipse class="m2" cx="1440" cy="260" rx="660" ry="390" fill="url(#mistBlue)"/>
+    <ellipse class="m3" cx="980" cy="460" rx="620" ry="360" fill="url(#warmSand)"/>
+  </g>
+</svg>

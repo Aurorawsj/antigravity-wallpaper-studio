@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="indBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#060812"/>
+      <stop offset="52%" stop-color="#0b1024"/>
+      <stop offset="100%" stop-color="#070a14"/>
+    </linearGradient>
+    <radialGradient id="sapphire" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#3b68c4" stop-opacity="0.42"/>
+      <stop offset="55%" stop-color="#1e3a7a" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#060812" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="violetSilk" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#7c5cc8" stop-opacity="0.32"/>
+      <stop offset="55%" stop-color="#433878" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#060812" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="waveLine" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#93c5fd" stop-opacity="0"/>
+      <stop offset="40%" stop-color="#93c5fd" stop-opacity="0.28"/>
+      <stop offset="70%" stop-color="#c4b5fd" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#93c5fd" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="indBlur" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="48"/>
+    </filter>
+  </defs>
+  <style>
+    .wA { animation: waveDriftA 24s ease-in-out infinite alternate; transform-origin: 960px 320px; }
+    .wB { animation: waveDriftB 30s ease-in-out infinite alternate; transform-origin: 960px 420px; }
+    @keyframes waveDriftA {
+      0%   { transform: translate(-60px, -18px) scale(1); opacity: 0.78; }
+      100% { transform: translate(70px, 24px) scale(1.08); opacity: 1; }
+    }
+    @keyframes waveDriftB {
+      0%   { transform: translate(55px, 16px) scale(1.05); opacity: 0.68; }
+      100% { transform: translate(-65px, -22px) scale(0.96); opacity: 0.96; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .wA, .wB { animation: none !important; }
+    }
+  </style>
+  <rect width="1920" height="1080" fill="url(#indBg)"/>
+  <ellipse class="wA" cx="560" cy="270" rx="720" ry="370" fill="url(#sapphire)"/>
+  <ellipse class="wB" cx="1380" cy="310" rx="680" ry="360" fill="url(#violetSilk)"/>
+  <g filter="url(#indBlur)">
+    <path class="wA" d="M-120 380 C340 160, 760 440, 1260 210 C1560 70, 1820 220, 2040 170 L2040 310 C1760 400, 1520 240, 1220 390 C760 610, 320 340, -120 510 Z" fill="url(#waveLine)"/>
+  </g>
+</svg>

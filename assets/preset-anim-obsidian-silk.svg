@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="obBase" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#050809"/>
+      <stop offset="52%" stop-color="#081012"/>
+      <stop offset="100%" stop-color="#06090c"/>
+    </linearGradient>
+    <radialGradient id="jadeGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#199e8e" stop-opacity="0.46"/>
+      <stop offset="48%" stop-color="#0d5b5b" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#050809" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="tealVeil" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#5eead4" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#0f766e" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#050809" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="champagne" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#d6b47c" stop-opacity="0.16"/>
+      <stop offset="60%" stop-color="#7c5d32" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#050809" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="silkCurve" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2dd4bf" stop-opacity="0"/>
+      <stop offset="35%" stop-color="#5eead4" stop-opacity="0.32"/>
+      <stop offset="68%" stop-color="#99f6e4" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#0f766e" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="silkBlur" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="52"/>
+    </filter>
+  </defs>
+  <style>
+    .s1 { animation: flow1 22s ease-in-out infinite alternate; transform-origin: 960px 360px; }
+    .s2 { animation: flow2 28s ease-in-out infinite alternate; transform-origin: 960px 400px; }
+    .s3 { animation: flow3 19s ease-in-out infinite alternate; }
+    @keyframes flow1 {
+      0%   { transform: translate(-70px, -25px) scale(1.02) rotate(-2deg); opacity: 0.78; }
+      100% { transform: translate(85px, 30px) scale(1.12) rotate(2.5deg); opacity: 1; }
+    }
+    @keyframes flow2 {
+      0%   { transform: translate(65px, 20px) scale(1.06) rotate(2deg); opacity: 0.65; }
+      100% { transform: translate(-75px, -30px) scale(0.96) rotate(-2deg); opacity: 0.94; }
+    }
+    @keyframes flow3 {
+      0%   { transform: translate(-40px, 15px); opacity: 0.55; }
+      100% { transform: translate(55px, -20px); opacity: 0.9; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .s1, .s2, .s3 { animation: none !important; }
+    }
+  </style>
+  <rect width="1920" height="1080" fill="url(#obBase)"/>
+  <ellipse class="s1" cx="680" cy="290" rx="760" ry="380" fill="url(#jadeGlow)"/>
+  <ellipse class="s2" cx="1320" cy="340" rx="680" ry="350" fill="url(#tealVeil)"/>
+  <ellipse class="s3" cx="1460" cy="190" rx="460" ry="260" fill="url(#champagne)"/>
+  <g filter="url(#silkBlur)">
+    <path class="s1" d="M-120 420 C360 150, 820 460, 1280 220 C1580 70, 1820 210, 2040 160 L2040 310 C1780 390, 1540 240, 1240 380 C780 590, 340 310, -120 540 Z" fill="url(#silkCurve)"/>
+  </g>
+</svg>
