@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -25,7 +26,7 @@ import {
   isReservedLabel,
 } from './presets';
 
-const APP_URI = 'ui://wallpaper-studio/app.html';
+const APP_URI = 'ui://wallpaper-studio/v1.3.0/app.html';
 const APP_MIME_TYPE = 'text/html;profile=mcp-app';
 const MAX_RASTER_BYTES = 4 * 1024 * 1024;
 const MAX_SVG_BYTES = 512 * 1024;
@@ -379,7 +380,48 @@ function loadStudioMeta(): StudioMeta {
   return meta;
 }
 
-function saveStudioAndThemes(next: StudioMeta): { meta: StudioMeta; warnings: string[]; writtenFiles: string[] } {
+// Desktop caches the foreground separately from watched plugin theme files.
+// Only touch the selected Studio preset in a normal global installation.
+function refreshDesktop(meta: StudioMeta, changeMode: boolean): string | undefined {
+  const base = path.join(os.homedir(), '.gemini', 'config');
+  if (PLUGIN_ROOT !== path.join(base, 'plugins', 'wallpaper-studio')) return;
+  const file = path.join(base, 'config.json');
+  if (!fs.existsSync(file)) return;
+  try {
+    const original = fs.readFileSync(file, 'utf8');
+    const config = JSON.parse(original);
+    const settings = config.userSettings;
+    if (!settings) return;
+    const before = JSON.stringify(settings);
+    const dark = settings.pluginThemeDark?.preset === meta.themeLabel;
+    const light = settings.pluginThemeLight?.preset === meta.themeLabel;
+    if (!dark && !light) return '请先在设置 › 外观中启用 Wallpaper Studio';
+    for (const [slot, theme] of [['pluginThemeDark', meta.darkTheme], ['pluginThemeLight', meta.lightTheme]] as const) {
+      if (settings[slot]?.preset !== meta.themeLabel) continue;
+      const s = theme.seeds;
+      Object.assign(settings[slot], {
+        background: s.background, foregroundOverride: s.foreground,
+        primary: s.primary, primaryForegroundOverride: s.primaryForeground,
+        codeForegroundOverride: s.codeForeground,
+      });
+    }
+    if (changeMode && meta.syncGlobal && dark && light) {
+      const hex = meta.darkTheme.seeds.background.slice(1);
+      const rgb = parseInt(hex.length === 3 ? hex.replace(/./g, c => c+c) : hex, 16);
+      const brightness = (rgb >> 16)*.2126 + ((rgb >> 8)&255)*.7152 + (rgb&255)*.0722;
+      settings.themeMode = brightness > 170 ? 'THEME_MODE_LIGHT' : 'THEME_MODE_DARK';
+    }
+    if (before !== JSON.stringify(settings)) {
+      if (fs.readFileSync(file, 'utf8') !== original) return '外观设置已变化，请再点一次';
+      writeJsonAtomic(file, config);
+    }
+    if (meta.syncGlobal && !(dark && light)) return '请为深浅两种外观都启用 Wallpaper Studio';
+  } catch {
+    return '主题已保存，桌面外观设置未同步';
+  }
+}
+
+function saveStudioAndThemes(next: StudioMeta, changeMode = false): { meta: StudioMeta; warnings: string[]; writtenFiles: string[] } {
   ensureDirectories();
   const label = next.themeLabel.trim();
   if (!label) throw new Error('主题名称不能为空');
@@ -410,6 +452,8 @@ function saveStudioAndThemes(next: StudioMeta): { meta: StudioMeta; warnings: st
     updatedAt: new Date().toISOString(),
   };
   writeJsonAtomic(STUDIO_META_FILE, meta);
+  const notice = refreshDesktop(meta, changeMode);
+  if (notice) warnings.push(notice);
   return { meta, warnings, writtenFiles };
 }
 
@@ -537,7 +581,7 @@ function readAppHtml(): string {
 
 const server = new McpServer({
   name: 'wallpaper-studio',
-  version: '1.1.0',
+  version: '1.3.0',
 });
 
 server.registerResource(
@@ -810,12 +854,13 @@ server.registerTool(
       syncGlobal: z.boolean().optional(),
       darkEnabled: z.boolean().optional(),
       lightEnabled: z.boolean().optional(),
+      changeMode: z.boolean().optional(),
       darkTheme: ThemeInputSchema,
       lightTheme: ThemeInputSchema,
     },
     _meta: { ui: { visibility: ['app'] } },
   },
-  async ({ themeLabel, syncGlobal = true, darkTheme, lightTheme }) => {
+  async ({ themeLabel, syncGlobal = true, darkTheme, lightTheme, changeMode }) => {
     try {
       const result = saveStudioAndThemes({
         themeLabel,
@@ -825,7 +870,7 @@ server.registerTool(
         darkTheme: darkTheme as unknown as AntigravityTheme,
         lightTheme: lightTheme as unknown as AntigravityTheme,
         updatedAt: new Date().toISOString(),
-      });
+      }, changeMode);
       return {
         content: [{ type: 'text', text: '已保存' }],
         structuredContent: { ...getFullStatePayload(), warnings: result.warnings },
@@ -876,7 +921,7 @@ server.registerTool(
         else meta.lightTheme = built;
       }
 
-      const result = saveStudioAndThemes(meta);
+      const result = saveStudioAndThemes(meta, true);
       return {
         content: [{ type: 'text', text: `已应用「${preset.title}」` }],
         structuredContent: { ...getFullStatePayload(), warnings: result.warnings },
@@ -903,7 +948,7 @@ server.registerTool(
         darkTheme: getDefaultDarkTheme(DEFAULT_THEME_LABEL),
         lightTheme: getDefaultLightTheme(DEFAULT_THEME_LABEL, true),
         updatedAt: new Date().toISOString(),
-      });
+      }, true);
       return {
         content: [{ type: 'text', text: '已重置' }],
         structuredContent: { ...getFullStatePayload(), warnings: result.warnings },

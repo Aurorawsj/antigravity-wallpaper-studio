@@ -5,7 +5,7 @@ import esbuild from 'esbuild';
 const rootDir = process.cwd();
 const outDir = process.argv[2]
   ? path.resolve(process.argv[2])
-  : path.resolve('C:/Users/A/.gemini/config/plugins/wallpaper-studio/dist');
+  : path.resolve('dist');
 
 fs.mkdirSync(outDir, { recursive: true });
 

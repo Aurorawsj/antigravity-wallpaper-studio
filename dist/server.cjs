@@ -7311,6 +7311,7 @@ var require_dist = __commonJS({
 
 // src/server.ts
 var import_node_fs = __toESM(require("node:fs"));
+var import_node_os = __toESM(require("node:os"));
 var import_node_path = __toESM(require("node:path"));
 var import_node_crypto = __toESM(require("node:crypto"));
 
@@ -37727,7 +37728,7 @@ function isReservedLabel(label) {
 }
 
 // src/server.ts
-var APP_URI = "ui://wallpaper-studio/app.html";
+var APP_URI = "ui://wallpaper-studio/v1.3.0/app.html";
 var APP_MIME_TYPE = "text/html;profile=mcp-app";
 var MAX_RASTER_BYTES = 4 * 1024 * 1024;
 var MAX_SVG_BYTES = 512 * 1024;
@@ -38008,7 +38009,47 @@ function loadStudioMeta() {
   writeJsonAtomic(STUDIO_META_FILE, meta3);
   return meta3;
 }
-function saveStudioAndThemes(next) {
+function refreshDesktop(meta3, changeMode) {
+  const base = import_node_path.default.join(import_node_os.default.homedir(), ".gemini", "config");
+  if (PLUGIN_ROOT !== import_node_path.default.join(base, "plugins", "wallpaper-studio")) return;
+  const file2 = import_node_path.default.join(base, "config.json");
+  if (!import_node_fs.default.existsSync(file2)) return;
+  try {
+    const original = import_node_fs.default.readFileSync(file2, "utf8");
+    const config3 = JSON.parse(original);
+    const settings = config3.userSettings;
+    if (!settings) return;
+    const before = JSON.stringify(settings);
+    const dark = settings.pluginThemeDark?.preset === meta3.themeLabel;
+    const light = settings.pluginThemeLight?.preset === meta3.themeLabel;
+    if (!dark && !light) return "\u8BF7\u5148\u5728\u8BBE\u7F6E \u203A \u5916\u89C2\u4E2D\u542F\u7528 Wallpaper Studio";
+    for (const [slot, theme] of [["pluginThemeDark", meta3.darkTheme], ["pluginThemeLight", meta3.lightTheme]]) {
+      if (settings[slot]?.preset !== meta3.themeLabel) continue;
+      const s = theme.seeds;
+      Object.assign(settings[slot], {
+        background: s.background,
+        foregroundOverride: s.foreground,
+        primary: s.primary,
+        primaryForegroundOverride: s.primaryForeground,
+        codeForegroundOverride: s.codeForeground
+      });
+    }
+    if (changeMode && meta3.syncGlobal && dark && light) {
+      const hex3 = meta3.darkTheme.seeds.background.slice(1);
+      const rgb = parseInt(hex3.length === 3 ? hex3.replace(/./g, (c) => c + c) : hex3, 16);
+      const brightness = (rgb >> 16) * 0.2126 + (rgb >> 8 & 255) * 0.7152 + (rgb & 255) * 0.0722;
+      settings.themeMode = brightness > 170 ? "THEME_MODE_LIGHT" : "THEME_MODE_DARK";
+    }
+    if (before !== JSON.stringify(settings)) {
+      if (import_node_fs.default.readFileSync(file2, "utf8") !== original) return "\u5916\u89C2\u8BBE\u7F6E\u5DF2\u53D8\u5316\uFF0C\u8BF7\u518D\u70B9\u4E00\u6B21";
+      writeJsonAtomic(file2, config3);
+    }
+    if (meta3.syncGlobal && !(dark && light)) return "\u8BF7\u4E3A\u6DF1\u6D45\u4E24\u79CD\u5916\u89C2\u90FD\u542F\u7528 Wallpaper Studio";
+  } catch {
+    return "\u4E3B\u9898\u5DF2\u4FDD\u5B58\uFF0C\u684C\u9762\u5916\u89C2\u8BBE\u7F6E\u672A\u540C\u6B65";
+  }
+}
+function saveStudioAndThemes(next, changeMode = false) {
   ensureDirectories();
   const label = next.themeLabel.trim();
   if (!label) throw new Error("\u4E3B\u9898\u540D\u79F0\u4E0D\u80FD\u4E3A\u7A7A");
@@ -38034,6 +38075,8 @@ function saveStudioAndThemes(next) {
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
   writeJsonAtomic(STUDIO_META_FILE, meta3);
+  const notice = refreshDesktop(meta3, changeMode);
+  if (notice) warnings.push(notice);
   return { meta: meta3, warnings, writtenFiles };
 }
 function loadLibrary() {
@@ -38141,7 +38184,7 @@ function readAppHtml() {
 }
 var server = new McpServer({
   name: "wallpaper-studio",
-  version: "1.1.0"
+  version: "1.3.0"
 });
 server.registerResource(
   "Wallpaper Studio UI",
@@ -38398,12 +38441,13 @@ server.registerTool(
       syncGlobal: external_exports.boolean().optional(),
       darkEnabled: external_exports.boolean().optional(),
       lightEnabled: external_exports.boolean().optional(),
+      changeMode: external_exports.boolean().optional(),
       darkTheme: ThemeInputSchema,
       lightTheme: ThemeInputSchema
     },
     _meta: { ui: { visibility: ["app"] } }
   },
-  async ({ themeLabel, syncGlobal = true, darkTheme, lightTheme }) => {
+  async ({ themeLabel, syncGlobal = true, darkTheme, lightTheme, changeMode }) => {
     try {
       const result = saveStudioAndThemes({
         themeLabel,
@@ -38413,7 +38457,7 @@ server.registerTool(
         darkTheme,
         lightTheme,
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-      });
+      }, changeMode);
       return {
         content: [{ type: "text", text: "\u5DF2\u4FDD\u5B58" }],
         structuredContent: { ...getFullStatePayload(), warnings: result.warnings }
@@ -38460,7 +38504,7 @@ server.registerTool(
         if (mode === "dark") meta3.darkTheme = built;
         else meta3.lightTheme = built;
       }
-      const result = saveStudioAndThemes(meta3);
+      const result = saveStudioAndThemes(meta3, true);
       return {
         content: [{ type: "text", text: `\u5DF2\u5E94\u7528\u300C${preset.title}\u300D` }],
         structuredContent: { ...getFullStatePayload(), warnings: result.warnings }
@@ -38486,7 +38530,7 @@ server.registerTool(
         darkTheme: getDefaultDarkTheme(DEFAULT_THEME_LABEL),
         lightTheme: getDefaultLightTheme(DEFAULT_THEME_LABEL, true),
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-      });
+      }, true);
       return {
         content: [{ type: "text", text: "\u5DF2\u91CD\u7F6E" }],
         structuredContent: { ...getFullStatePayload(), warnings: result.warnings }

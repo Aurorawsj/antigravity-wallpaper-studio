@@ -18,7 +18,8 @@ New-Item -ItemType Directory -Force -Path `
 Copy-Item (Join-Path $SourceDir 'plugin.json') (Join-Path $TargetDir 'plugin.json') -Force
 Copy-Item (Join-Path $SourceDir 'mcp_config.json') (Join-Path $TargetDir 'mcp_config.json') -Force
 Copy-Item (Join-Path $SourceDir 'dist\*') (Join-Path $TargetDir 'dist') -Force
-Copy-Item (Join-Path $SourceDir 'assets\*') (Join-Path $TargetDir 'assets') -Force
+Copy-Item (Join-Path $SourceDir 'assets\preset-*') (Join-Path $TargetDir 'assets') -Force
+Copy-Item (Join-Path $SourceDir 'assets\logo.svg') (Join-Path $TargetDir 'assets') -Force
 
 # Preserve user-customized themes if already installed; otherwise copy defaults
 foreach ($themeFile in @('wallpaper-dark.json', 'wallpaper-light.json')) {

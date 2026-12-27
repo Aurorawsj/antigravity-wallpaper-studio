@@ -8,6 +8,7 @@ import {
   type CuratedPreset,
   type LibraryAsset,
   type ThemeMode,
+  DARK_SYNTAX_BASE, LIGHT_SYNTAX_BASE,
   CURATED_PRESETS,
   DEFAULT_THEME_LABEL,
   buildThemeFromPreset,
@@ -15,6 +16,7 @@ import {
 } from './presets';
 
 interface StudioState {
+  warnings?: string[];
   pluginDirName: string;
   themeLabel: string;
   syncGlobal: boolean;
@@ -46,9 +48,9 @@ const IC = {
 
 const isStandalone = window.parent === window;
 const mcpApp = new App(
-  { name: 'Wallpaper Studio', version: '1.1.0' },
+  { name: 'Wallpaper Studio', version: '1.3.0' },
   {},
-  { autoResize: true },
+  { autoResize: false },
 );
 
 let connected = false;
@@ -291,7 +293,8 @@ function pumpAssetQueue(): void {
           // Patch matching DOM <img> tags directly without re-rendering the entire 52-card DOM!
           document.querySelectorAll<HTMLImageElement>(`img[data-asset-src="${CSS.escape(src)}"]`).forEach((img) => {
             img.src = res.dataUri!;
-            img.style.opacity = '1';
+            const surface = img.closest('.stage-col-layer') ? 'chatColumn' : img.classList.contains('stage-home-mask') ? 'home' : 'chat';
+            img.style.opacity = img.closest('.stage') ? String(getEditingTheme().wallpapers?.[surface]?.opacity ?? 1) : '1';
           });
         }
       })
@@ -348,31 +351,36 @@ function scheduleAutoSave(msg?: string): void {
   isSaving = true;
   updateSyncDot();
   autoSaveTimer = window.setTimeout(() => {
+    autoSaveTimer = null;
     void persistThemes(msg);
   }, 280);
 }
 
-async function persistThemes(successMsg?: string): Promise<void> {
-  if (!state || isStandalone) return;
+async function persistThemes(successMsg?: string, changeMode = false): Promise<boolean> {
+  if (!state || isStandalone) return false;
   if (isReservedLabel(state.themeLabel) || !state.themeLabel.trim()) {
     toast('预设名不可使用系统内置保留名', true);
     isSaving = false;
     updateSyncDot();
-    return;
+    return false;
   }
   isSaving = true;
   updateSyncDot();
   try {
     const res = await callServer<StudioState>('app_save_themes', {
+      changeMode,
       themeLabel: state.themeLabel.trim(),
       syncGlobal: state.syncGlobal,
       darkTheme: state.darkTheme,
       lightTheme: state.lightTheme,
     });
     state = { ...state, ...res };
-    if (successMsg) toast(successMsg);
+    if (res.warnings?.length) toast(res.warnings[0], true);
+    else if (successMsg) toast(successMsg);
+    return true;
   } catch (err) {
     toast(err instanceof Error ? err.message : String(err), true);
+    return false;
   } finally {
     isSaving = false;
     updateSyncDot();
@@ -497,7 +505,7 @@ async function uploadFile(file: File): Promise<void> {
         t.seeds = synthesizePalette(tone.hue, tone.sat, tone.isBright);
       }
       setEditingTheme(t);
-      await persistThemes(`已应用「${asset.title}」`);
+      await persistThemes(`已应用「${asset.title}」`, true);
     } else {
       toast(`已加入画廊「${asset.title}」`);
     }
@@ -529,7 +537,7 @@ async function importLocalPath(filePath: string): Promise<void> {
         t.seeds = synthesizePalette(tone.hue, tone.sat, tone.isBright);
       }
       setEditingTheme(t);
-      await persistThemes(`已应用「${res.asset.title}」`);
+      await persistThemes(`已应用「${res.asset.title}」`, true);
     } else {
       toast(`已导入「${res.asset.title}」`);
     }
@@ -545,6 +553,11 @@ async function selectPreset(presetId: string): Promise<void> {
   if (!state) return;
   const preset = state.presets.find((p) => p.id === presetId);
   if (!preset) return;
+  if (autoSaveTimer) {
+    window.clearTimeout(autoSaveTimer);
+    autoSaveTimer = null;
+    isSaving = false;
+  }
   if (isStandalone) {
     const builtDark = buildThemeFromPreset(preset, state.themeLabel, 'dark');
     const builtLight = buildThemeFromPreset(preset, state.themeLabel, 'light');
@@ -569,7 +582,8 @@ async function selectPreset(presetId: string): Promise<void> {
       targetMode: activeMode,
     });
     state = { ...state, ...res };
-    toast(`已应用「${preset.title}」`);
+    if (res.warnings?.length) toast(res.warnings[0], true);
+    else toast(`已应用「${preset.title}」`);
     render();
   } catch (err) {
     toast(err instanceof Error ? err.message : String(err), true);
@@ -594,7 +608,7 @@ async function selectCustom(src: string, title: string): Promise<void> {
   }
   setEditingTheme(t);
   render();
-  await persistThemes(`已应用「${title}」`);
+  await persistThemes(`已应用「${title}」`, true);
 }
 
 async function removeCustom(src: string): Promise<void> {
@@ -667,7 +681,7 @@ function renderPreview(): string {
             一键切换全局壁纸与氛围配色
           </div>
           <div class="stage-reply" style="color:${esc(s.foreground)};">
-            已实时同步至 <code style="color:${esc(s.codeForeground)};">${esc(state!.themeLabel)}</code>
+            配色预览 · <code style="color:${esc(s.codeForeground)};">${esc(state!.themeLabel)}</code>
             <div class="stage-code">
               <span style="color:${esc(t.syntax?.keyword || s.primary)};">opacity</span>: <span style="color:${esc(t.syntax?.number || s.codeForeground)};">${wp.chat?.opacity ?? 0.16}</span>
             </div>
@@ -696,6 +710,7 @@ function renderPreview(): string {
     </div>
 
     <div class="quick-op">
+      <strong class="current-title">${esc(state!.library.find(a => a.src === homeSrc)?.title || '当前壁纸')}</strong>
       <div class="qo-row">
         <span class="qo-lbl">首页透明度</span>
         <input class="range" type="range" min="0.05" max="1" step="0.01" value="${homeOp}" data-act="q-op" data-s="home" ${!wp.home?.src ? 'disabled' : ''}/>
@@ -708,7 +723,7 @@ function renderPreview(): string {
       </div>
     </div>
 
-    <div class="footnote">首次启用：设置 › 外观 › 预设 › ${esc(state!.themeLabel)}（此后点击即刻生效）</div>
+    ${!state!.syncGlobal ? `<div class="footnote">正在单独编辑${activeMode === 'dark' ? '深色' : '浅色'}主题</div>` : ''}
   `;
 }
 
@@ -777,8 +792,8 @@ function renderGallery(): string {
   return `
     <div class="filter-bar">
       <button type="button" class="chip ${galleryFilter === 'all' ? 'on' : ''}" data-act="gfilter" data-v="all">全部<em>${allPresets.length + custom.length}</em></button>
-      <button type="button" class="chip ${galleryFilter === 'dark_tone' ? 'on' : ''}" data-act="gfilter" data-v="dark_tone">深色<em>${cntDark}</em></button>
-      <button type="button" class="chip ${galleryFilter === 'light_tone' ? 'on' : ''}" data-act="gfilter" data-v="light_tone">浅色<em>${cntLight}</em></button>
+      <button type="button" class="chip ${galleryFilter === 'dark_tone' ? 'on' : ''}" data-act="gfilter" data-v="dark_tone">深色壁纸<em>${cntDark}</em></button>
+      <button type="button" class="chip ${galleryFilter === 'light_tone' ? 'on' : ''}" data-act="gfilter" data-v="light_tone">浅色壁纸<em>${cntLight}</em></button>
       <button type="button" class="chip ${galleryFilter === 'static' ? 'on' : ''}" data-act="gfilter" data-v="static">静态<em>${cntStatic}</em></button>
       <button type="button" class="chip ${galleryFilter === 'animated' ? 'on' : ''}" data-act="gfilter" data-v="animated">动态<em>${cntAnim}</em></button>
       <button type="button" class="chip ${galleryFilter === 'rich' ? 'on' : ''}" data-act="gfilter" data-v="rich">浓郁重彩<em>${cntRich}</em></button>
@@ -788,13 +803,13 @@ function renderGallery(): string {
       <button type="button" class="chip ${galleryFilter === 'custom' ? 'on' : ''}" data-act="gfilter" data-v="custom">我的<em>${custom.length}</em></button>
     </div>
 
-    <div class="gallery">
+    <div class="gallery" tabindex="0" aria-label="壁纸列表" data-filter="${galleryFilter}"><div class="tiles">
       ${customHtml}
       ${presetsHtml}
       <button type="button" class="photo-add" data-act="tab" data-v="upload">
         ${IC.plus}
         <span>上传图片</span>
-      </button>
+      </button></div>
     </div>
   `;
 }
@@ -875,7 +890,7 @@ function renderCustomize(): string {
   return `
     <div class="group">
       <div class="row">
-        <span class="row-label">一键全局生效（不分系统深浅色立即显示）</span>
+        <span class="row-label">同步深浅主题</span>
         ${sw(state!.syncGlobal, 'data-act="toggle-sync"')}
       </div>
       ${
@@ -961,26 +976,68 @@ function observeThumbnails(): void {
   });
 }
 
+function paletteMode(): ThemeMode {
+  return lum(getEditingTheme().seeds.background) > 0.4 ? 'light' : 'dark';
+}
+
+const remembered = new Map<string, Pick<AntigravityTheme, 'seeds' | 'syntax'>>();
+async function switchPalette(mode: ThemeMode) {
+  if (!state || mode === paletteMode()) return;
+  if (isSaving && !autoSaveTimer) return toast('正在保存，请稍后切换');
+  if (autoSaveTimer) window.clearTimeout(autoSaveTimer);
+  autoSaveTimer = null;
+  const theme = getEditingTheme();
+  const src = theme.wallpapers?.home?.src || theme.wallpapers?.chat?.src;
+  const key = (state.syncGlobal ? 'both' : activeMode) + ':' + src + ':';
+  remembered.set(key + paletteMode(), { seeds: { ...theme.seeds }, syntax: theme.syntax });
+  const preset = state.presets.find(p => p.src === src && p.mode === mode);
+  const [h, sat] = rgbToHsl(...(parseHexRgb(theme.seeds.primary) || [45, 140, 160]));
+  const next = remembered.get(key + mode) || preset || {
+    seeds: synthesizePalette(h, sat, mode === 'light'),
+    syntax: mode === 'light' ? LIGHT_SYNTAX_BASE : DARK_SYNTAX_BASE,
+  };
+  setEditingTheme({ ...theme, seeds: { ...next.seeds }, syntax: { ...next.syntax } });
+  render();
+  if (!isStandalone) {
+    const ok = await persistThemes(mode === 'light' ? '已保存浅色配色' : '已保存深色配色', true);
+    if (!ok) setEditingTheme(theme);
+    render();
+  }
+}
+
 function render(): void {
   const root = document.getElementById('root');
   if (!root || !state) return;
 
+  const previous = root.querySelector<HTMLElement>('.gallery');
+  const offset = previous?.dataset.filter === galleryFilter ? previous.scrollTop : 0;
+  const filterOffset = root.querySelector('.filter-bar')?.scrollLeft || 0;
+  const focused = document.activeElement as HTMLElement | null;
+  const focusKey = focused?.matches(':focus-visible') ? [focused.dataset.act, focused.dataset.v, focused.dataset.id] : null;
+  const workspace = root.querySelector<HTMLElement>('.workspace');
+  const formOffset = workspace?.dataset.tab === activeTab ? workspace.scrollTop : 0;
+  const tone = paletteMode();
+  document.documentElement.dataset.theme = tone;
   root.innerHTML = `
     <header class="topbar">
-      <div class="brand">
+      <div class="brand"><svg width="26" height="26" viewBox="0 0 26 26" fill="none" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="var(--accent)"/><circle cx="17" cy="8" r="2.4" fill="var(--bg)"/><path d="M4 18l6-8 5 6 3-3 4 5" stroke="var(--bg)" stroke-width="2" stroke-linejoin="round"/></svg>
         <span class="brand-name">壁纸工坊</span>
         <span class="sync-dot ${isSaving ? 'saving' : ''}" title="实时热重载"></span>
-        <span class="brand-count">${state.presets.length} 款精选</span>
       </div>
-      <div class="seg">
+      <nav class="seg pages" aria-label="工坊导航">
         <button type="button" data-act="tab" data-v="gallery" class="${activeTab === 'gallery' ? 'on' : ''}">画廊</button>
         <button type="button" data-act="tab" data-v="upload" class="${activeTab === 'upload' ? 'on' : ''}">上传</button>
         <button type="button" data-act="tab" data-v="customize" class="${activeTab === 'customize' ? 'on' : ''}">微调</button>
+      </nav>
+      <div class="seg appearance" role="group" aria-label="切换主题配色">
+        ${(['light','dark'] as const).map(m => `<button type="button" data-act="palette" data-v="${m}" aria-pressed="${tone === m}" class="${tone === m ? 'on' : ''}" title="保留壁纸与透明度，切换当前主题配色">
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${m === 'light' ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>' : '<path d="M21 13A9 9 0 0 1 11 3a7.8 7.8 0 0 0 10 10Z"/>'}</svg>${m === 'light' ? '浅色' : '深色'}
+        </button>`).join('')}
       </div>
     </header>
 
     <main class="main">
-      <section class="workspace">
+      <section class="workspace" data-tab="${activeTab}">
         ${activeTab === 'gallery' ? renderGallery() : ''}
         ${activeTab === 'upload' ? renderUpload() : ''}
         ${activeTab === 'customize' ? renderCustomize() : ''}
@@ -992,6 +1049,14 @@ function render(): void {
     </main>
   `;
 
+  const gallery = root.querySelector<HTMLElement>('.gallery');
+  if (gallery) gallery.scrollTop = offset;
+  const filters = root.querySelector('.filter-bar');
+  if (filters) filters.scrollLeft = filterOffset;
+  if (focusKey?.[0]) Array.from(root.querySelectorAll<HTMLElement>('[data-act]')).find(el =>
+    el.dataset.act === focusKey[0] && el.dataset.v === focusKey[1] && el.dataset.id === focusKey[2]
+  )?.focus({preventScroll:true});
+  root.querySelector<HTMLElement>('.workspace')!.scrollTop = formOffset;
   bind();
   observeThumbnails();
 }
@@ -1002,7 +1067,9 @@ function bind(): void {
 
   root.querySelectorAll<HTMLElement>('[data-act]').forEach((el) => {
     const act = el.dataset.act;
-    if (act === 'mode') {
+    if (act === 'palette') {
+      el.onclick = () => void switchPalette(el.dataset.v as ThemeMode);
+    } else if (act === 'mode') {
       el.onclick = () => { activeMode = (el.dataset.v as ThemeMode) || 'dark'; render(); };
     } else if (act === 'tab') {
       el.onclick = () => { activeTab = (el.dataset.v as TabKey) || 'gallery'; render(); };
@@ -1251,7 +1318,7 @@ async function boot(): Promise<void> {
   };
   mcpApp.onhostcontextchanged = (ctx) => {
     if (ctx.theme) {
-      applyDocumentTheme(ctx.theme);
+      applyDocumentTheme(state ? paletteMode() : ctx.theme);
       activeMode = ctx.theme === 'light' ? 'light' : 'dark';
     }
     if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
@@ -1261,7 +1328,7 @@ async function boot(): Promise<void> {
   connected = true;
   const ctx = mcpApp.getHostContext();
   if (ctx?.theme) {
-    applyDocumentTheme(ctx.theme);
+    applyDocumentTheme(state ? paletteMode() : ctx.theme);
     activeMode = ctx.theme === 'light' ? 'light' : 'dark';
   }
   if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);

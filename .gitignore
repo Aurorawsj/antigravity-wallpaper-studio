@@ -4,3 +4,7 @@ data/
 .DS_Store
 Thumbs.db
 *.tmp-*
+
+# Local imports are private
+/assets/wp-*
+/wallpaper-studio-v*.zip

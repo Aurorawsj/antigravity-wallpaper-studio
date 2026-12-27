@@ -73,7 +73,9 @@ cd antigravity-wallpaper-studio
 chmod +x install.sh && ./install.sh
 ```
 
-Select **`Wallpaper Studio`** once under **Settings › Appearance › Preset**, then click any wallpaper in **Wallpaper Studio** from the left sidebar to switch live.
+Choose **Wallpaper Studio** for both light and dark presets under **Settings › Appearance**. Use the top-left tabs for Gallery, Upload and Adjust. Scroll the collection independently of the preview. Select any thumbnail to apply it, or use Light / Dark at the top right to keep the wallpaper and opacity.
+
+Global sync updates the active Studio color overrides in `~/.gemini/config/config.json` and sets desktop appearance to Light or Dark when applying a wallpaper or palette. To follow the OS, disable global sync in Adjust and select System in Appearance. Uploaded images stay local.
 
 ## License
 

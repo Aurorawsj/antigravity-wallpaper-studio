@@ -11,7 +11,8 @@ mkdir -p "${TARGET_DIR}/dist" "${TARGET_DIR}/assets" "${TARGET_DIR}/themes"
 cp -f "${SOURCE_DIR}/plugin.json" "${TARGET_DIR}/plugin.json"
 cp -f "${SOURCE_DIR}/mcp_config.json" "${TARGET_DIR}/mcp_config.json"
 cp -f "${SOURCE_DIR}/dist/"* "${TARGET_DIR}/dist/"
-cp -f "${SOURCE_DIR}/assets/"* "${TARGET_DIR}/assets/"
+cp -f "${SOURCE_DIR}/assets/"preset-* "${TARGET_DIR}/assets/"
+cp -f "${SOURCE_DIR}/assets/"logo.svg "${TARGET_DIR}/assets/"
 
 # Preserve existing customized themes on upgrade
 for theme_file in wallpaper-dark.json wallpaper-light.json; do
