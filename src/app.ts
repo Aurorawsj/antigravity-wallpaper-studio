@@ -33,7 +33,8 @@ interface StudioState {
 }
 
 type TabKey = 'engine' | 'gallery' | 'upload' | 'customize';
-type GalleryFilter = 'live' | 'all' | 'dark_tone' | 'light_tone' | 'static' | 'animated' | 'rich' | 'cosmos' | 'nature' | 'zen' | 'custom';
+import { labels, defaults, normalizeOrder, bindSort, type GalleryFilter } from './filters';
+let filterOrder = defaults.slice();
 type PreviewView = 'home' | 'chat';
 
 const MAX_RASTER_BYTES = 4 * 1024 * 1024;
@@ -51,7 +52,7 @@ const IC = {
 
 const isStandalone = window.parent === window;
 const mcpApp = new App(
-  { name: 'Wallpaper Studio', version: '1.4.0' },
+  { name: 'Wallpaper Studio', version: '1.4.1' },
   {},
   { autoResize: false },
 );
@@ -741,15 +742,6 @@ function renderGallery(): string {
   const allPresets = state!.presets;
   const custom = state!.library.filter((a) => !a.builtin);
 
-  const cntDark = allPresets.filter((p) => p.mode === 'dark').length;
-  const cntLight = allPresets.filter((p) => p.mode === 'light').length;
-  const cntStatic = allPresets.filter((p) => !p.animated).length;
-  const cntAnim = allPresets.filter((p) => p.animated).length;
-  const cntRich = allPresets.filter((p) => p.category === 'rich').length;
-  const cntCosmos = allPresets.filter((p) => p.category === 'cosmos').length;
-  const cntNature = allPresets.filter((p) => p.category === 'nature').length;
-  const cntZen = allPresets.filter((p) => p.category === 'zen').length;
-
   const filteredPresets = allPresets.filter((p) => {
     if (galleryFilter === 'live') return p.category === 'live';
     if (galleryFilter === 'custom') return false;
@@ -801,19 +793,8 @@ function renderGallery(): string {
 
   return `
     <div class="filter-bar">
-      <button type="button" class="chip ${galleryFilter === 'all' ? 'on' : ''}" data-act="gfilter" data-v="all">全部<em>${allPresets.length + custom.length}</em></button>
-      <button type="button" class="chip ${galleryFilter === 'live' ? 'on' : ''}" data-act="gfilter" data-v="live">互动</button>
-      <button type="button" class="chip ${galleryFilter === 'dark_tone' ? 'on' : ''}" data-act="gfilter" data-v="dark_tone">深色壁纸<em>${cntDark}</em></button>
-      <button type="button" class="chip ${galleryFilter === 'light_tone' ? 'on' : ''}" data-act="gfilter" data-v="light_tone">浅色壁纸<em>${cntLight}</em></button>
-      <button type="button" class="chip ${galleryFilter === 'static' ? 'on' : ''}" data-act="gfilter" data-v="static">静态<em>${cntStatic}</em></button>
-      <button type="button" class="chip ${galleryFilter === 'animated' ? 'on' : ''}" data-act="gfilter" data-v="animated">动态<em>${cntAnim}</em></button>
-      <button type="button" class="chip ${galleryFilter === 'rich' ? 'on' : ''}" data-act="gfilter" data-v="rich">浓郁重彩<em>${cntRich}</em></button>
-      <button type="button" class="chip ${galleryFilter === 'cosmos' ? 'on' : ''}" data-act="gfilter" data-v="cosmos">星空极光<em>${cntCosmos}</em></button>
-      <button type="button" class="chip ${galleryFilter === 'nature' ? 'on' : ''}" data-act="gfilter" data-v="nature">山海自然<em>${cntNature}</em></button>
-      <button type="button" class="chip ${galleryFilter === 'zen' ? 'on' : ''}" data-act="gfilter" data-v="zen">国风建筑<em>${cntZen}</em></button>
-      <button type="button" class="chip ${galleryFilter === 'custom' ? 'on' : ''}" data-act="gfilter" data-v="custom">我的<em>${custom.length}</em></button>
+      ${filterOrder.map(key => `<button type="button" class="chip ${galleryFilter === key ? 'on' : ''}" data-act="gfilter" data-v="${key}" aria-pressed="${galleryFilter === key}" title="拖动排序 · Alt + ← / →">${labels[key]}${key === 'all' ? `<em>${allPresets.length + custom.length}</em>` : ''}</button>`).join('')}
     </div>
-
     <div class="gallery" tabindex="0" aria-label="壁纸列表" data-filter="${galleryFilter}"><div class="tiles">
       ${customHtml}
       ${presetsHtml}
@@ -825,6 +806,15 @@ function renderGallery(): string {
   `;
 }
 
+let orderSave = Promise.resolve();
+const orderKey = 'wallpaper-studio:order';
+function saveOrder(order: GalleryFilter[]) {
+  filterOrder = order;
+  orderSave = orderSave.then(async () => {
+    if (isStandalone) localStorage.setItem(orderKey, JSON.stringify(order));
+    else await action({action:'sort', order});
+  }).catch(() => { toast('分类顺序保存失败，请重试', true); });
+}
 const action=(args:Record<string,unknown>)=>callServer<any>('app_studio_action',args);
 const checkVersion=controls(action,toast);
 let checked=false;
@@ -1005,6 +995,10 @@ function renderCustomize(): string {
      ${(['alpha','reading'] as const).map(k=>`<label class="qo-row">${k==='alpha'?'首页强度':'阅读强度'}<input type="range" class="range" data-act="live-level" data-v="${k}" min="5" max="${k==='alpha'?90:50}" value="${state![k]}"><output>${state![k]}%</output></label>`).join('')}</div>`:''}
     <div class="group">
       <div class="row">
+        <span class="row-label">画廊分类</span>
+        <button class="check-update" data-act="reset-order">恢复默认顺序</button>
+      </div>
+      <div class="row">
         <span class="row-label">自动检查更新</span>
         <button class="check-update" data-act="check">检查更新</button>
         ${sw(!!state!.autoCheck,'data-act="auto"')}
@@ -1152,7 +1146,7 @@ function render(): void {
         <button type="button" data-act="tab" data-v="upload"  class="${activeTab === 'upload' ? 'on' : ''}">上传</button>
         <button type="button" data-act="tab" data-v="customize" class="${activeTab === 'customize' ? 'on' : ''}">微调</button>
       </nav>
-      <button type="button" class="check-update" data-act="check" title="检查 GitHub 更新 · v1.4.0">↻ <span>检查更新</span></button>
+      <button type="button" class="check-update" data-act="check" title="检查 GitHub 更新 · v1.4.1">↻ <span>检查更新</span></button>
       <div class="seg appearance"  role="group" aria-label="切换主题配色">
         ${(['light','dark'] as const).map(m => `<button type="button" data-act="palette" data-v="${m}" aria-pressed="${tone === m}" class="${tone === m ? 'on' : ''}" title="保留壁纸与透明度，切换当前主题配色">
           <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${m === 'light' ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>' : '<path d="M21 13A9 9 0 0 1 11 3a7.8 7.8 0 0 0 10 10Z"/>'}</svg>${m === 'light' ? '浅色' : '深色'}
@@ -1191,6 +1185,8 @@ function bind(): void {
   if (!root || !state) return;
 
   bindMotion(root);
+  const strip = root.querySelector<HTMLElement>('.filter-bar');
+  if (strip) bindSort(strip, saveOrder);
   root.querySelectorAll<HTMLElement>('[data-engine]').forEach(card=>{
     const image=card.querySelector('img')!;
     if(!image.src)engineImage(card.dataset.engine!).then(uri=>image.src=uri).catch(()=>image.alt='封面不可用');
@@ -1224,6 +1220,8 @@ function bind(): void {
       el.onclick = () => { activeMode = (el.dataset.v as ThemeMode) || 'dark'; render(); };
     } else if (act === 'tab') {
       el.onclick = () => { activeTab = (el.dataset.v as TabKey) || 'gallery'; if(activeTab==='engine'&&!engineItems)void readEngine(); render(); };
+    } else if (act === 'reset-order') {
+      el.onclick = () => { saveOrder(defaults.slice()); toast('已恢复默认分类顺序'); };
     } else if (act === 'gfilter') {
       el.onclick = () => { galleryFilter = (el.dataset.v as GalleryFilter) || 'all'; render(); };
     } else if (act === 'pview') {
@@ -1402,6 +1400,7 @@ function bind(): void {
 // ============================================================================
 function applyState(payload: Record<string, unknown>): void {
   if (!payload || !payload.darkTheme || !payload.lightTheme) return;
+  if (!state && Array.isArray(payload.filterOrder)) filterOrder = normalizeOrder(payload.filterOrder);
   state = {
     linked:!!payload.linked,alpha:Number(payload.alpha)||60,reading:Number(payload.reading)||18,style:Number(payload.style)||0,autoCheck:payload.autoCheck!==false,windows:!!payload.windows,homeLight:!!payload.homeLight,
     pluginDirName: String(payload.pluginDirName || 'wallpaper-studio'),
@@ -1458,6 +1457,7 @@ async function boot(): Promise<void> {
     const gf = q.get('filter') as GalleryFilter | null;
     if (gf) galleryFilter = gf;
     const pid = q.get('preset') || (ht === 'light' ? 'preset-cloud-sea' : 'preset-starry-coast');
+    try { filterOrder = normalizeOrder(JSON.parse(localStorage.getItem(orderKey) || '[]')); } catch {}
     state = buildDemoState(pid);
     state.homeLight=true;
     if(t==='engine'){activeTab='engine';void readEngine()}

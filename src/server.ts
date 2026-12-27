@@ -1,3 +1,4 @@
+import {normalizeOrder} from './filters';
 import {engine,openEngine,home,convert,live} from './engine';
 import {latest,upgrade} from './update';
 import fs from 'node:fs';
@@ -28,7 +29,7 @@ import {
   isReservedLabel,
 } from './presets';
 
-const APP_URI = 'ui://wallpaper-studio/v1.4.0/studio.html';
+const APP_URI = 'ui://wallpaper-studio/v1.4.1/studio.html';
 const APP_MIME_TYPE = 'text/html;profile=mcp-app';
 const MAX_RASTER_BYTES = 4 * 1024 * 1024;
 const MAX_SVG_BYTES = 512 * 1024;
@@ -586,7 +587,7 @@ function readAppHtml(): string {
 
 const server = new McpServer({
   name: 'wallpaper-studio',
-  version: '1.4.0',
+  version: '1.4.1',
 });
 
 server.registerResource(
@@ -966,23 +967,28 @@ server.registerTool(
   },
 );
 
+const orderFile=path.join(DATA_DIR,'gallery-order.json');
 const prefsFile=path.join(DATA_DIR,'preferences.json');
 const selectedFile=path.join(DATA_DIR,'live-selection.json');
 let restoring=false;
 function preferences(){
  const p=readJsonSafe<{autoCheck?:boolean}>(prefsFile);
  const [alpha,reading]=fs.existsSync(path.join(DATA_DIR,'live-window'))?fs.readFileSync(path.join(DATA_DIR,'live-window'),'utf8').split(',').map(Number):[60,18];
- return {alpha,reading,linked:fs.existsSync(path.join(DATA_DIR,'live-window.ready'))&&fs.existsSync(path.join(DATA_DIR,'live-window')),style:readJsonSafe<number>(path.join(DATA_DIR,'light-style.json'))||0,autoCheck:p?.autoCheck!==false,homeLight:fs.existsSync(path.join(DATA_DIR,'home-light.enabled')),windows:process.platform==='win32'};
+ return {alpha,reading,filterOrder:normalizeOrder(readJsonSafe<unknown>(orderFile)),linked:fs.existsSync(path.join(DATA_DIR,'live-window.ready'))&&fs.existsSync(path.join(DATA_DIR,'live-window')),style:readJsonSafe<number>(path.join(DATA_DIR,'light-style.json'))||0,autoCheck:p?.autoCheck!==false,homeLight:fs.existsSync(path.join(DATA_DIR,'home-light.enabled')),windows:process.platform==='win32'};
 }
 let items:ReturnType<typeof engine>=[];
 server.registerTool('app_studio_action',{
  title:'Wallpaper Studio controls',
- inputSchema:{alpha:z.number().int().min(5).max(90).optional(),reading:z.number().int().min(5).max(50).optional(),action:z.enum(['status','live','stopLive','liveOptions','style','engine','preview','import','still','clip','pan','nativePreview','desktop','check','update','home','auto']),id:z.string().max(40).optional(),enabled:z.boolean().optional()},
+ inputSchema:{alpha:z.number().int().min(5).max(90).optional(),reading:z.number().int().min(5).max(50).optional(),order:z.array(z.string().max(24)).max(50).optional(),action:z.enum(['sort','status','live','stopLive','liveOptions','style','engine','preview','import','still','clip','pan','nativePreview','desktop','check','update','home','auto']),id:z.string().max(40).optional(),enabled:z.boolean().optional()},
  _meta:{ui:{visibility:['app']}}
-},async ({action,id,enabled,alpha,reading})=>{
+},async ({action,id,enabled,alpha,reading,order})=>{
  try{
   let result:Record<string,unknown>={};
-  if(action==='status')result=preferences();
+  if(action==='sort'){
+    const filterOrder=normalizeOrder(order);
+    writeJsonAtomic(orderFile,filterOrder);
+    result={filterOrder};
+  } else if(action==='status')result=preferences();
   else if(action==='stopLive'){fs.rmSync(selectedFile,{force:true});await live(PLUGIN_ROOT,DATA_DIR);result={linked:false}}
   else if(action==='liveOptions'){
    if(!preferences().linked)throw Error('请先启动实时联动');

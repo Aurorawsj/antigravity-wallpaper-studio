@@ -21,6 +21,8 @@
 
 ## Highlights
 
+Drag any gallery category to reorder it, or focus it and press Alt + Left / Right. The order is saved locally. Restore the default order under 微调 → 画廊分类.
+
 **16 interactive scenes.** Choose 互动 and move the pointer over a tile or preview. Select 展开 to explore the wallpaper with parallax, ripples, petals or light trails. Windows also offers an optional click-through home pointer overlay via PowerShell and WPF. It uses the foreground window title and bounds, without logging coordinates. Home and chat play the SVG animations automatically.
 
 - **80 Curated Presets** — **34** high-resolution CC0 / NASA Public Domain photographs + **46** animated SVGs (**42 Dark + 38 Light** overall) spanning Rich Cinema, Cosmos & Aurora, Mountains & Ocean, Eastern Zen & Architecture, and Airy Morandi Mesh.

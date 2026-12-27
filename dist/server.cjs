@@ -7309,6 +7309,26 @@ var require_dist = __commonJS({
   }
 });
 
+// src/filters.ts
+var labels = {
+  all: "\u5168\u90E8",
+  zen: "\u56FD\u98CE\u5EFA\u7B51",
+  live: "\u4E92\u52A8",
+  dark_tone: "\u6DF1\u8272\u58C1\u7EB8",
+  light_tone: "\u6D45\u8272\u58C1\u7EB8",
+  static: "\u9759\u6001",
+  animated: "\u52A8\u6001",
+  rich: "\u6D53\u90C1\u91CD\u5F69",
+  cosmos: "\u661F\u7A7A\u6781\u5149",
+  nature: "\u5C71\u6D77\u81EA\u7136",
+  custom: "\u6211\u7684"
+};
+var defaults = Object.keys(labels);
+function normalizeOrder(value) {
+  const saved = Array.isArray(value) ? value.filter((k) => defaults.includes(k)) : [];
+  return [.../* @__PURE__ */ new Set([...saved, ...defaults])];
+}
+
 // src/engine.ts
 var import_node_fs = __toESM(require("node:fs"));
 var import_node_path = __toESM(require("node:path"));
@@ -7933,7 +7953,7 @@ function unzipSync(data, opts) {
 }
 
 // package.json
-var version = "1.4.0";
+var version = "1.4.1";
 
 // src/update.ts
 var repo = "https://github.com/Aurorawsj/antigravity-wallpaper-studio";
@@ -38577,7 +38597,7 @@ function isReservedLabel(label) {
 }
 
 // src/server.ts
-var APP_URI = "ui://wallpaper-studio/v1.4.0/studio.html";
+var APP_URI = "ui://wallpaper-studio/v1.4.1/studio.html";
 var APP_MIME_TYPE = "text/html;profile=mcp-app";
 var MAX_RASTER_BYTES = 4 * 1024 * 1024;
 var MAX_SVG_BYTES = 512 * 1024;
@@ -39036,7 +39056,7 @@ function readAppHtml() {
 }
 var server = new McpServer({
   name: "wallpaper-studio",
-  version: "1.4.0"
+  version: "1.4.1"
 });
 server.registerResource(
   "Wallpaper Studio UI",
@@ -39394,23 +39414,28 @@ server.registerTool(
     }
   }
 );
+var orderFile = import_node_path3.default.join(DATA_DIR, "gallery-order.json");
 var prefsFile = import_node_path3.default.join(DATA_DIR, "preferences.json");
 var selectedFile = import_node_path3.default.join(DATA_DIR, "live-selection.json");
 var restoring = false;
 function preferences() {
   const p = readJsonSafe(prefsFile);
   const [alpha, reading] = import_node_fs3.default.existsSync(import_node_path3.default.join(DATA_DIR, "live-window")) ? import_node_fs3.default.readFileSync(import_node_path3.default.join(DATA_DIR, "live-window"), "utf8").split(",").map(Number) : [60, 18];
-  return { alpha, reading, linked: import_node_fs3.default.existsSync(import_node_path3.default.join(DATA_DIR, "live-window.ready")) && import_node_fs3.default.existsSync(import_node_path3.default.join(DATA_DIR, "live-window")), style: readJsonSafe(import_node_path3.default.join(DATA_DIR, "light-style.json")) || 0, autoCheck: p?.autoCheck !== false, homeLight: import_node_fs3.default.existsSync(import_node_path3.default.join(DATA_DIR, "home-light.enabled")), windows: process.platform === "win32" };
+  return { alpha, reading, filterOrder: normalizeOrder(readJsonSafe(orderFile)), linked: import_node_fs3.default.existsSync(import_node_path3.default.join(DATA_DIR, "live-window.ready")) && import_node_fs3.default.existsSync(import_node_path3.default.join(DATA_DIR, "live-window")), style: readJsonSafe(import_node_path3.default.join(DATA_DIR, "light-style.json")) || 0, autoCheck: p?.autoCheck !== false, homeLight: import_node_fs3.default.existsSync(import_node_path3.default.join(DATA_DIR, "home-light.enabled")), windows: process.platform === "win32" };
 }
 var items = [];
 server.registerTool("app_studio_action", {
   title: "Wallpaper Studio controls",
-  inputSchema: { alpha: external_exports.number().int().min(5).max(90).optional(), reading: external_exports.number().int().min(5).max(50).optional(), action: external_exports.enum(["status", "live", "stopLive", "liveOptions", "style", "engine", "preview", "import", "still", "clip", "pan", "nativePreview", "desktop", "check", "update", "home", "auto"]), id: external_exports.string().max(40).optional(), enabled: external_exports.boolean().optional() },
+  inputSchema: { alpha: external_exports.number().int().min(5).max(90).optional(), reading: external_exports.number().int().min(5).max(50).optional(), order: external_exports.array(external_exports.string().max(24)).max(50).optional(), action: external_exports.enum(["sort", "status", "live", "stopLive", "liveOptions", "style", "engine", "preview", "import", "still", "clip", "pan", "nativePreview", "desktop", "check", "update", "home", "auto"]), id: external_exports.string().max(40).optional(), enabled: external_exports.boolean().optional() },
   _meta: { ui: { visibility: ["app"] } }
-}, async ({ action, id, enabled, alpha, reading }) => {
+}, async ({ action, id, enabled, alpha, reading, order }) => {
   try {
     let result = {};
-    if (action === "status") result = preferences();
+    if (action === "sort") {
+      const filterOrder = normalizeOrder(order);
+      writeJsonAtomic(orderFile, filterOrder);
+      result = { filterOrder };
+    } else if (action === "status") result = preferences();
     else if (action === "stopLive") {
       import_node_fs3.default.rmSync(selectedFile, { force: true });
       await live(PLUGIN_ROOT, DATA_DIR);

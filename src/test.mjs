@@ -30,6 +30,13 @@ try {
     return result.structuredContent;
   }
   const initial = await call('app_get_state');
+  assert.deepEqual(initial.filterOrder.slice(0,2), ['all','zen']);
+  const reversed = [...initial.filterOrder].reverse();
+  const sort = order => call('app_studio_action', {action:'sort',order});
+  await sort(reversed);
+  assert.deepEqual((await call('app_get_state')).filterOrder, reversed);
+  assert.deepEqual((await sort(['zen','zen','obsolete'])).filterOrder, ['zen', ...initial.filterOrder.filter(k=>k!=='zen')]);
+  await sort(initial.filterOrder);
   assert.equal(initial.presets.length,80);
   assert.equal(initial.presets.filter(p => p.animated).length,46);
   const presets = initial.presets.sort((a,b)=>a.mode.localeCompare(b.mode));
