@@ -1,0 +1,130 @@
+[
+  {
+    "id": "polar",
+    "title": "北境光幕",
+    "mode": "dark",
+    "kind": "aurora",
+    "bg": "#09233f",
+    "c": "#56f5d0"
+  },
+  {
+    "id": "sakura",
+    "title": "花信风",
+    "mode": "light",
+    "kind": "petals",
+    "bg": "#fff4ee",
+    "c": "#bd4866"
+  },
+  {
+    "id": "orbit",
+    "title": "土星来信",
+    "mode": "dark",
+    "kind": "planet",
+    "bg": "#141229",
+    "c": "#ffb887"
+  },
+  {
+    "id": "ink",
+    "title": "烟雨远岫",
+    "mode": "light",
+    "kind": "hills",
+    "bg": "#eaf5ef",
+    "c": "#20766e"
+  },
+  {
+    "id": "meteor",
+    "title": "星落长夜",
+    "mode": "dark",
+    "kind": "stars",
+    "bg": "#081830",
+    "c": "#7ed8ff"
+  },
+  {
+    "id": "tide",
+    "title": "潮汐来信",
+    "mode": "light",
+    "kind": "sea",
+    "bg": "#edfafa",
+    "c": "#147f96"
+  },
+  {
+    "id": "silk",
+    "title": "孔雀丝绒",
+    "mode": "dark",
+    "kind": "silk",
+    "bg": "#071421",
+    "c": "#43ddd4"
+  },
+  {
+    "id": "dawn",
+    "title": "鹤归云海",
+    "mode": "light",
+    "kind": "birds",
+    "bg": "#faf3e3",
+    "c": "#bc5e34"
+  },
+  {
+    "id": "lantern",
+    "title": "山灯浮金",
+    "mode": "dark",
+    "kind": "fire",
+    "bg": "#28102e",
+    "c": "#ffb251"
+  },
+  {
+    "id": "snow",
+    "title": "初雪来时",
+    "mode": "light",
+    "kind": "snow",
+    "bg": "#ecf5ff",
+    "c": "#4273b1"
+  },
+  {
+    "id": "crater",
+    "title": "蓝月潮生",
+    "mode": "dark",
+    "kind": "moon",
+    "bg": "#08162d",
+    "c": "#75b7ff"
+  },
+  {
+    "id": "pearl",
+    "title": "珠光折扇",
+    "mode": "light",
+    "kind": "silk",
+    "bg": "#ffefe6",
+    "c": "#c06c82"
+  },
+  {
+    "id": "rain",
+    "title": "雨夜疾驰",
+    "mode": "dark",
+    "kind": "rain",
+    "bg": "#230b18",
+    "c": "#ff5266"
+  },
+  {
+    "id": "sun",
+    "title": "日出松间",
+    "mode": "light",
+    "kind": "hills",
+    "bg": "#fff2d9",
+    "c": "#c2643f"
+  },
+  {
+    "id": "woods",
+    "title": "萤火入林",
+    "mode": "dark",
+    "kind": "motes",
+    "bg": "#071b1c",
+    "c": "#baff88"
+  },
+  {
+    "id": "halo",
+    "title": "晨星轨道",
+    "mode": "light",
+    "kind": "planet",
+    "bg": "#f4eaf6",
+    "c": "#8a68cf"
+  }
+]

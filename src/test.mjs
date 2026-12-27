@@ -30,11 +30,11 @@ try {
     return result.structuredContent;
   }
   const initial = await call('app_get_state');
-  assert.equal(initial.presets.length,64);
-  assert.equal(initial.presets.filter(p => p.animated).length,30);
+  assert.equal(initial.presets.length,80);
+  assert.equal(initial.presets.filter(p => p.animated).length,46);
   const presets = initial.presets.sort((a,b)=>a.mode.localeCompare(b.mode));
-  for (let i=0;i<64;i++) {
-    const p = presets[i%2 ? (i-1)/2 : 63-i/2];
+  for (let i=0;i<80;i++) {
+    const p = presets[i%2 ? (i-1)/2 : 79-i/2];
     assert.ok(fs.existsSync(path.join(root,p.src)));
     const result = await call('app_apply_preset',{presetId:p.id,syncGlobal:true});
     const settings = read(config).userSettings;
@@ -57,7 +57,7 @@ try {
   assert.equal(saved.lightTheme.wallpapers.chat.opacity,.23);
   const separate = await call('app_apply_preset',{presetId:presets.at(-1).id,syncGlobal:false,targetMode:'light'});
   assert.deepEqual(separate.darkTheme.wallpapers,saved.darkTheme.wallpapers);
-  console.log('PASS: 64 presets, desktop colors, both theme files, opacity, independent slots');
+  console.log('PASS: 80 presets, desktop colors, both theme files, opacity, independent slots');
 } finally {
   await client.close();
   fs.rmSync(home,{recursive:true,force:true});

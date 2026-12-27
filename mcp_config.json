@@ -4,6 +4,7 @@
       "command": "node",
       "args": [
         "${PLUGIN_ROOT}/dist/server.cjs",
+        "--studio-version=1.4.0-final",
         "--plugin-root=${PLUGIN_ROOT}",
         "--data-dir=${PLUGIN_DATA}"
       ]

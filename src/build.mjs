@@ -9,6 +9,8 @@ const outDir = process.argv[2]
 
 fs.mkdirSync(outDir, { recursive: true });
 
+fs.copyFileSync(path.join(rootDir,'src','home.ps1'),path.join(outDir,'home.ps1'));
+fs.copyFileSync(path.join(rootDir,'src','live.ps1'),path.join(outDir,'live.ps1'));
 // 1. Bundle Node.js MCP server -> dist/server.cjs
 await esbuild.build({
   entryPoints: [path.join(rootDir, 'src', 'server.ts')],

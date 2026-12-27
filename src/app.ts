@@ -1,3 +1,5 @@
+import {controls} from './controls';
+import {bindMotion} from './interaction';
 import {
   App,
   applyDocumentTheme,
@@ -16,6 +18,7 @@ import {
 } from './presets';
 
 interface StudioState {
+  linked?:boolean; alpha?:number; reading?:number; style?:number; autoCheck?:boolean; homeLight?:boolean; windows?:boolean;
   warnings?: string[];
   pluginDirName: string;
   themeLabel: string;
@@ -29,8 +32,8 @@ interface StudioState {
   presets: CuratedPreset[];
 }
 
-type TabKey = 'gallery' | 'upload' | 'customize';
-type GalleryFilter = 'all' | 'dark_tone' | 'light_tone' | 'static' | 'animated' | 'rich' | 'cosmos' | 'nature' | 'zen' | 'custom';
+type TabKey = 'engine' | 'gallery' | 'upload' | 'customize';
+type GalleryFilter = 'live' | 'all' | 'dark_tone' | 'light_tone' | 'static' | 'animated' | 'rich' | 'cosmos' | 'nature' | 'zen' | 'custom';
 type PreviewView = 'home' | 'chat';
 
 const MAX_RASTER_BYTES = 4 * 1024 * 1024;
@@ -48,7 +51,7 @@ const IC = {
 
 const isStandalone = window.parent === window;
 const mcpApp = new App(
-  { name: 'Wallpaper Studio', version: '1.3.0' },
+  { name: 'Wallpaper Studio', version: '1.4.0' },
   {},
   { autoResize: false },
 );
@@ -494,6 +497,7 @@ async function uploadFile(file: File): Promise<void> {
 
     assetCache.set(asset.src, uri);
     if (uploadOptions.applyNow && state) {
+      if(state.linked){await action({action:'stopLive'});state.linked=false}
       const t = { ...getEditingTheme() };
       t.wallpapers = {
         ...t.wallpapers,
@@ -526,6 +530,7 @@ async function importLocalPath(filePath: string): Promise<void> {
     if (state) state.library = res.library;
     const uri = await fetchAssetNow(res.asset.src);
     if (uploadOptions.applyNow && state) {
+      if(state.linked){await action({action:'stopLive'});state.linked=false}
       const t = { ...getEditingTheme() };
       t.wallpapers = {
         ...t.wallpapers,
@@ -553,6 +558,7 @@ async function selectPreset(presetId: string): Promise<void> {
   if (!state) return;
   const preset = state.presets.find((p) => p.id === presetId);
   if (!preset) return;
+  if (state.linked){await action({action:'stopLive'});state.linked=false}
   if (autoSaveTimer) {
     window.clearTimeout(autoSaveTimer);
     autoSaveTimer = null;
@@ -593,13 +599,14 @@ async function selectPreset(presetId: string): Promise<void> {
   }
 }
 
-async function selectCustom(src: string, title: string): Promise<void> {
+async function selectCustom(src: string, title: string, levels?: number[]): Promise<void> {
   if (!state) return;
+  if(state.linked){await action({action:'stopLive'});state.linked=false}
   const t = { ...getEditingTheme() };
   t.wallpapers = {
     ...t.wallpapers,
-    home: { src, rendering: t.wallpapers?.home?.rendering || 'auto', opacity: t.wallpapers?.home?.opacity ?? 0.92 },
-    chat: { src, rendering: t.wallpapers?.chat?.rendering || 'auto', opacity: t.wallpapers?.chat?.opacity ?? 0.16 },
+    home: { src, rendering: t.wallpapers?.home?.rendering || 'auto', opacity: levels?.[0] ?? t.wallpapers?.home?.opacity ?? 0.92 },
+    chat: { src, rendering: t.wallpapers?.chat?.rendering || 'auto', opacity: levels?.[1] ?? t.wallpapers?.chat?.opacity ?? 0.16 },
   };
   const uri = await fetchAssetNow(src);
   if (uri) {
@@ -701,6 +708,7 @@ function renderPreview(): string {
         <span style="background:${esc(s.foreground)};"></span>
       </div>
       <div class="stage-pane" style="background:${esc(s.background)};">
+        <button type="button" class="expand" title="展开预览，移动鼠标互动">⛶ 展开</button>
         <div class="stage-float-seg">
           <button type="button" data-act="pview" data-v="home" class="${previewView === 'home' ? 'on' : ''}">首页</button>
           <button type="button" data-act="pview" data-v="chat" class="${previewView === 'chat' ? 'on' : ''}">对话</button>
@@ -710,6 +718,7 @@ function renderPreview(): string {
     </div>
 
     <div class="quick-op">
+      ${(previewView === 'home' ? homeSrc : chatSrc)?.includes('preset-live-') ? '<span class="live-hint">预览内移动鼠标互动 · 桌面自动播放</span>' : ''}
       <strong class="current-title">${esc(state!.library.find(a => a.src === homeSrc)?.title || '当前壁纸')}</strong>
       <div class="qo-row">
         <span class="qo-lbl">首页透明度</span>
@@ -742,6 +751,7 @@ function renderGallery(): string {
   const cntZen = allPresets.filter((p) => p.category === 'zen').length;
 
   const filteredPresets = allPresets.filter((p) => {
+    if (galleryFilter === 'live') return p.category === 'live';
     if (galleryFilter === 'custom') return false;
     if (galleryFilter === 'dark_tone') return p.mode === 'dark';
     if (galleryFilter === 'light_tone') return p.mode === 'light';
@@ -781,7 +791,7 @@ function renderGallery(): string {
         <button type="button" class="photo-card ${active ? 'active' : ''}" data-act="pick-preset" data-id="${esc(p.id)}">
           <img data-asset-src="${esc(p.src)}" src="${esc(uri || '')}" style="opacity:${uri ? 1 : 0};" alt="${esc(p.title)}"/>
           <div class="photo-scrim"></div>
-          ${p.animated ? `<span class="photo-anim">动态</span>` : ''}
+          ${p.animated ? `<span class="photo-anim">${p.category === 'live' ? '互动' : '动态'}</span>` : ''}
           <span class="photo-title">${esc(p.title)}</span>
           ${active ? `<span class="photo-check">${IC.check}</span>` : ''}
         </button>
@@ -792,6 +802,7 @@ function renderGallery(): string {
   return `
     <div class="filter-bar">
       <button type="button" class="chip ${galleryFilter === 'all' ? 'on' : ''}" data-act="gfilter" data-v="all">全部<em>${allPresets.length + custom.length}</em></button>
+      <button type="button" class="chip ${galleryFilter === 'live' ? 'on' : ''}" data-act="gfilter" data-v="live">互动</button>
       <button type="button" class="chip ${galleryFilter === 'dark_tone' ? 'on' : ''}" data-act="gfilter" data-v="dark_tone">深色壁纸<em>${cntDark}</em></button>
       <button type="button" class="chip ${galleryFilter === 'light_tone' ? 'on' : ''}" data-act="gfilter" data-v="light_tone">浅色壁纸<em>${cntLight}</em></button>
       <button type="button" class="chip ${galleryFilter === 'static' ? 'on' : ''}" data-act="gfilter" data-v="static">静态<em>${cntStatic}</em></button>
@@ -814,6 +825,106 @@ function renderGallery(): string {
   `;
 }
 
+const action=(args:Record<string,unknown>)=>callServer<any>('app_studio_action',args);
+const checkVersion=controls(action,toast);
+let checked=false;
+let engineItems:any[]|undefined;
+let enginePage=0;
+async function readEngine(){
+  if(isStandalone){engineItems=CURATED_PRESETS.slice(0,12).map((p,i)=>({id:String(i),label:'示例',title:p.title,type:'scene',ext:'.gif'}));return}
+  engineItems=undefined;
+  try {engineItems=(await action({action:'engine'})).items;}
+  catch{engineItems=[];toast('未能读取 Steam 壁纸库',true)}
+  if(activeTab==='engine')render();
+}
+const engineCache=new Map<string,string>();
+const medium=(item:any)=>item.type==='scene'?'场景':item.type==='video'?'视频':'网页';
+function renderEngine(){
+ if(!engineItems)return '<p>正在读取本机 Wallpaper Engine…</p>';
+ const list=engineItems.slice(enginePage*12,enginePage*12+12);
+ return `<div class="engine-bar">
+  <strong>Wallpaper Engine</strong><span>${engineItems.length} 款</span>
+  <button title="刷新图库" class="chip" data-act="engine-refresh">↻</button>
+  <button title="上一页" class="chip" data-act="engine-back" ${enginePage?'':'disabled'}>‹</button>
+  <span>${enginePage+1} / ${Math.max(1,Math.ceil(engineItems.length/12))}</span>
+  <button title="下一页" class="chip" data-act="engine-next" ${(enginePage+1)*12>=engineItems.length?'disabled':''}>›</button></div>
+  ${state?.linked?`<div class="live-bar"><b>全窗联动中</b><button data-act="live-off" class="engine-action">停止联动</button></div>`:''}
+  <div class="gallery" data-filter="engine"><div class="tiles engine-tiles">${list.map(item=>`
+    <button class="engine-card" data-engine="${item.id}" data-act="details" title="${esc(item.title)}">
+      <img alt="" loading="lazy"><span>${medium(item)}</span><b>${esc(item.title)}</b>
+    </button>`).join('')||'未找到带封面的本机项目'}</div></div>`;
+}
+async function engineImage(id:string){
+ if(isStandalone)return '../'+CURATED_PRESETS[Number(id)].src;
+ if(!engineCache.has(id)){
+  const r=await action({action:'preview',id});
+  if(engineCache.size>=24)engineCache.delete(engineCache.keys().next().value!);
+  engineCache.set(id,r.dataUri);
+ }
+ return engineCache.get(id)!;
+}
+function engineDetails(item:any){
+ const box=document.createElement('dialog');
+ box.className='engine-detail';box.dataset.engine=item.id;
+ const still=item.video||item.ext==='.gif'?'still':'import';
+ const motion=item.video||item.ext==='.gif'?'clip':'pan';
+ const wp=getEditingTheme().wallpapers;
+ box.innerHTML=`<div class="engine-hero"><img alt=""><button aria-label="返回" class="detail-close">×</button></div>
+ <section><small>${item.label} · ${medium(item)}</small><h2>${esc(item.title)}</h2>
+ <div class="seg"><button data-mode="live">实时联动</button><button data-mode="${still}">静态</button><button data-mode="${motion}">轻量动态</button></div>
+ <p></p>
+ ${(['home','chat'] as const).map(k=>`<label class="qo-row">${k==='home'?'首页':'对话'}透明度<input type="range" class="range" data-key="${k}" min="5" max="100" value="${Math.round((wp?.[k]?.opacity??(k==='home'?.92:.16))*100)}"><output></output></label>`).join('')}
+ <div class="detail-footer"><button data-v="nativePreview">原作预览</button><button data-v="desktop">设为桌面</button><button class="primary">应用到工坊</button></div></section>`;
+ const primary=box.querySelector<HTMLButtonElement>('.primary')!;
+ const change=(value:string)=>{
+   primary.dataset.v=value;
+   primary.textContent=value==='live'?'全窗口联动':'应用到工坊';
+   box.querySelectorAll<HTMLInputElement>('input').forEach(input=>{
+    const home=input.dataset.key==='home';
+    input.max=value==='live'?(home?'90':'50'):'100';
+    input.value=String(value==='live'?(home?state?.alpha||60:state?.reading||18):Math.round((home?wp?.home?.opacity??.92:wp?.chat?.opacity??.16)*100));
+    input.nextElementSibling!.textContent=input.value+'%';
+   });
+   box.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach(b=>b.classList.toggle('on',b.dataset.mode===value));
+   box.querySelector('p')!.textContent=value==='live'?'引擎实时渲染整个窗口。默认点击穿透，按住 Alt 与原作交互。切到其他应用时隐藏。':value===still?(item.video?'提取视频首帧。':'使用项目封面的静态画面。'):item.video?'截取开头 4 秒，静音循环播放。':motion==='clip'?'使用项目的 GIF 动态封面，不含原场景脚本。':'让静态封面缓慢推近和拉远。';
+ };
+ box.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach(b=>b.onclick=()=>change(b.dataset.mode!));change('live');
+ box.querySelectorAll<HTMLInputElement>('input').forEach(input=>{
+  const update=()=>{input.nextElementSibling!.textContent=input.value+'%'};input.oninput=update;update();
+ });
+ box.querySelectorAll<HTMLButtonElement>('.detail-footer button').forEach(b=>b.onclick=()=>void importEngine(b));
+ box.querySelector<HTMLButtonElement>('.detail-close')!.onclick=()=>box.close();
+ box.onclose=()=>box.remove();document.body.append(box);box.showModal();
+ void engineImage(item.id).then(uri=>box.querySelector('img')!.src=uri).catch(()=>{});
+}
+async function importEngine(button:HTMLElement){
+ const id=button.closest<HTMLElement>('[data-engine]')!.dataset.engine;
+ const op=button.dataset.v;
+ if(op==='desktop'&&button.dataset.confirm!=='yes'){
+   button.dataset.confirm='yes';button.textContent='确认更改 Windows 桌面';
+   setTimeout(()=>{button.dataset.confirm='';button.textContent='设为桌面'},4500);return;
+ }
+ const label=op==='desktop'?'设为桌面':button.textContent;button.dataset.confirm='';button.textContent='处理中…';button.setAttribute('disabled','');
+ try{
+  if(op==='live'){
+    const box=button.closest('dialog')!;
+    const v=(k:string)=>Number(box.querySelector<HTMLInputElement>('[data-key="'+k+'"]')!.value);
+    const alpha=v('home'),reading=v('chat');
+    await action({action:op,id,alpha,reading});
+    Object.assign(state!,{linked:true,alpha,reading});
+    box.close();render();toast('全窗口联动已开启');return;
+  }
+  const result=await action({action:op,id});
+  if(op==='nativePreview'){button.closest('dialog')!.querySelector('p')!.textContent='已请求 Wallpaper Engine 在独立窗口预览原作。';return}
+  if(op==='desktop'){button.closest('dialog')?.close();toast('已向 Wallpaper Engine 发送切换请求');return}
+  state!.library=result.library;
+  const box=button.closest('dialog')!;
+  const read=(k:string)=>Number(box.querySelector<HTMLInputElement>('[data-key="'+k+'"]')!.value)/100;
+  await selectCustom(result.asset.src,result.asset.title,[read('home'),read('chat')]);
+  box.close();
+ }catch(e){const msg=button.closest('dialog')?.querySelector('p');if(msg)msg.textContent=String(e);else toast(String(e),true)}
+ finally{button.textContent=label;button.removeAttribute('disabled')}
+}
 function renderUpload(): string {
   return `
     <div id="dropzone" class="drop" role="button" tabindex="0">
@@ -874,6 +985,8 @@ function renderSurfaceRow(key: 'home' | 'chat' | 'chatColumn', label: string, de
   `;
 }
 
+const effects=['暖金星尘','水波涟漪','樱落微风','林间萤火','行星环绕','焰尾流星','薄荷气泡','紫藤旋涡','金色烟花','初雪斜落','霓虹光圈','双生流光'];
+const hues=['ffbd72','51cfff','fc90bd','b9fa79','9f98ff','ff6645','7ee6da','e1c5ff','ffc635','a4ccff','ef77ff','5ce8ff'];
 function renderCustomize(): string {
   const s = getEditingTheme().seeds;
   const orbs: Array<{ k: keyof AntigravityTheme['seeds']; n: string }> = [
@@ -888,7 +1001,16 @@ function renderCustomize(): string {
   const badContrast = ratio(s.foreground, s.background) < 4.5 || ratio(s.primaryForeground, s.primary) < 4.5;
 
   return `
+    ${state!.linked?`<div class="group"><div class="live-bar"><b>全窗口联动</b><button class="engine-action" data-act="live-off">停止联动</button></div>
+     ${(['alpha','reading'] as const).map(k=>`<label class="qo-row">${k==='alpha'?'首页强度':'阅读强度'}<input type="range" class="range" data-act="live-level" data-v="${k}" min="5" max="${k==='alpha'?90:50}" value="${state![k]}"><output>${state![k]}%</output></label>`).join('')}</div>`:''}
     <div class="group">
+      <div class="row">
+        <span class="row-label">自动检查更新</span>
+        <button class="check-update" data-act="check">检查更新</button>
+        ${sw(!!state!.autoCheck,'data-act="auto"')}
+      </div>
+      ${state!.windows ? `<div class="row"><span class="row-label">首页鼠标光效</span>${sw(!!state!.homeLight,'data-act="home"')}</div>` : ''}
+      ${state!.windows&&state!.homeLight?`<div class="effect-grid">${effects.map((effect,i)=>`<button type="button" class="effect" aria-pressed="${i===(state!.style||0)}" data-act="effect" data-v="${i}"><i style="--h:#${hues[i]}"></i>${effect}</button>`).join('')}</div>`:''}
       <div class="row">
         <span class="row-label">同步深浅主题</span>
         ${sw(state!.syncGlobal, 'data-act="toggle-sync"')}
@@ -1026,10 +1148,12 @@ function render(): void {
       </div>
       <nav class="seg pages" aria-label="工坊导航">
         <button type="button" data-act="tab" data-v="gallery" class="${activeTab === 'gallery' ? 'on' : ''}">画廊</button>
-        <button type="button" data-act="tab" data-v="upload" class="${activeTab === 'upload' ? 'on' : ''}">上传</button>
+        ${state.windows?`<button type="button" data-act="tab" data-v="engine" class="${activeTab==='engine'?'on':''}">引擎</button>`:''}
+        <button type="button" data-act="tab" data-v="upload"  class="${activeTab === 'upload' ? 'on' : ''}">上传</button>
         <button type="button" data-act="tab" data-v="customize" class="${activeTab === 'customize' ? 'on' : ''}">微调</button>
       </nav>
-      <div class="seg appearance" role="group" aria-label="切换主题配色">
+      <button type="button" class="check-update" data-act="check" title="检查 GitHub 更新 · v1.4.0">↻ <span>检查更新</span></button>
+      <div class="seg appearance"  role="group" aria-label="切换主题配色">
         ${(['light','dark'] as const).map(m => `<button type="button" data-act="palette" data-v="${m}" aria-pressed="${tone === m}" class="${tone === m ? 'on' : ''}" title="保留壁纸与透明度，切换当前主题配色">
           <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${m === 'light' ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>' : '<path d="M21 13A9 9 0 0 1 11 3a7.8 7.8 0 0 0 10 10Z"/>'}</svg>${m === 'light' ? '浅色' : '深色'}
         </button>`).join('')}
@@ -1038,6 +1162,7 @@ function render(): void {
 
     <main class="main">
       <section class="workspace" data-tab="${activeTab}">
+        ${activeTab === 'engine' ? renderEngine() : ''}
         ${activeTab === 'gallery' ? renderGallery() : ''}
         ${activeTab === 'upload' ? renderUpload() : ''}
         ${activeTab === 'customize' ? renderCustomize() : ''}
@@ -1065,14 +1190,40 @@ function bind(): void {
   const root = document.getElementById('root');
   if (!root || !state) return;
 
+  bindMotion(root);
+  root.querySelectorAll<HTMLElement>('[data-engine]').forEach(card=>{
+    const image=card.querySelector('img')!;
+    if(!image.src)engineImage(card.dataset.engine!).then(uri=>image.src=uri).catch(()=>image.alt='封面不可用');
+  });
   root.querySelectorAll<HTMLElement>('[data-act]').forEach((el) => {
     const act = el.dataset.act;
-    if (act === 'palette') {
+    if(act==='check')el.onclick=()=>void checkVersion(true);
+    else if(act==='live-level'){
+      const slider=el as HTMLInputElement;
+      slider.oninput=()=>{slider.nextElementSibling!.textContent=slider.value+'%'};
+      slider.onchange=()=>{state![el.dataset.v as 'alpha'|'reading']=Number(slider.value);void action({action:'liveOptions',alpha:state!.alpha,reading:state!.reading}).catch(e=>toast(String(e),true))};
+    }
+    else if(act==='live-off')el.onclick=async()=>{
+      try{await action({action:'stopLive'});state!.linked=false;render()}catch(e){toast(String(e),true)}
+    };
+    else if(act==='details')el.onclick=()=>engineDetails(engineItems!.find(x=>x.id===el.dataset.engine));
+    else if(act==='effect')el.onclick=async()=>{
+      try{Object.assign(state!,await action({action:'style',id:el.dataset.v}));render()}
+      catch(e){toast(String(e),true)}
+    };
+    else if(act==='engine-refresh')el.onclick=()=>{enginePage=0;engineCache.clear();void readEngine()};
+    else if(act==='engine-next'||act==='engine-back')el.onclick=()=>{enginePage+=act==='engine-next'?1:-1;render()};
+    else if(act==='home'||act==='auto')el.onchange=async()=>{
+      const input=el as HTMLInputElement;
+      try{Object.assign(state!,await action({action:act,enabled:input.checked}));if(act==='home')render();if(act==='auto'&&input.checked)void checkVersion(false)}
+      catch(e){input.checked=!input.checked;toast(String(e),true)}
+    };
+    else if (act === 'palette') {
       el.onclick = () => void switchPalette(el.dataset.v as ThemeMode);
     } else if (act === 'mode') {
       el.onclick = () => { activeMode = (el.dataset.v as ThemeMode) || 'dark'; render(); };
     } else if (act === 'tab') {
-      el.onclick = () => { activeTab = (el.dataset.v as TabKey) || 'gallery'; render(); };
+      el.onclick = () => { activeTab = (el.dataset.v as TabKey) || 'gallery'; if(activeTab==='engine'&&!engineItems)void readEngine(); render(); };
     } else if (act === 'gfilter') {
       el.onclick = () => { galleryFilter = (el.dataset.v as GalleryFilter) || 'all'; render(); };
     } else if (act === 'pview') {
@@ -1252,6 +1403,7 @@ function bind(): void {
 function applyState(payload: Record<string, unknown>): void {
   if (!payload || !payload.darkTheme || !payload.lightTheme) return;
   state = {
+    linked:!!payload.linked,alpha:Number(payload.alpha)||60,reading:Number(payload.reading)||18,style:Number(payload.style)||0,autoCheck:payload.autoCheck!==false,windows:!!payload.windows,homeLight:!!payload.homeLight,
     pluginDirName: String(payload.pluginDirName || 'wallpaper-studio'),
     themeLabel: String(payload.themeLabel || DEFAULT_THEME_LABEL),
     syncGlobal: payload.syncGlobal !== undefined ? Boolean(payload.syncGlobal) : true,
@@ -1263,6 +1415,13 @@ function applyState(payload: Record<string, unknown>): void {
     library: (payload.library as LibraryAsset[]) || [],
     presets: (payload.presets as CuratedPreset[]) || CURATED_PRESETS,
   };
+  if(!checked && state.windows){
+    setTimeout(async()=>{try{
+      const status=await action({action:'status'});
+      if(state&&state.linked!==status.linked){Object.assign(state,status);render()}
+    }catch{}},6500);
+  }
+  if(!checked && state.autoCheck){checked=true;setTimeout(()=>{if(state?.autoCheck)void checkVersion(false)},1500)}
   if (payload.initialTab === 'gallery' || payload.initialTab === 'upload' || payload.initialTab === 'customize') activeTab = payload.initialTab;
   if (payload.initialMode === 'dark' || payload.initialMode === 'light') activeMode = payload.initialMode;
   render();
@@ -1271,7 +1430,7 @@ function applyState(payload: Record<string, unknown>): void {
 function buildDemoState(presetId = 'preset-starry-coast'): StudioState {
   const hero = CURATED_PRESETS.find((p) => p.id === presetId) || CURATED_PRESETS[0];
   return {
-    pluginDirName: 'wallpaper-studio',
+    windows:true,autoCheck:true,pluginDirName: 'wallpaper-studio',
     themeLabel: DEFAULT_THEME_LABEL,
     syncGlobal: true,
     darkEnabled: true,
@@ -1300,7 +1459,11 @@ async function boot(): Promise<void> {
     if (gf) galleryFilter = gf;
     const pid = q.get('preset') || (ht === 'light' ? 'preset-cloud-sea' : 'preset-starry-coast');
     state = buildDemoState(pid);
+    state.homeLight=true;
+    if(t==='engine'){activeTab='engine';void readEngine()}
+
     render();
+    if(t==='engine'&&q.get('detail')&&engineItems)engineDetails(engineItems[2]);
     return;
   }
 
@@ -1326,6 +1489,7 @@ async function boot(): Promise<void> {
 
   await mcpApp.connect();
   connected = true;
+  setInterval(()=>{if(state?.autoCheck&&!document.hidden)void checkVersion(false)},30*60*1000);
   const ctx = mcpApp.getHostContext();
   if (ctx?.theme) {
     applyDocumentTheme(state ? paletteMode() : ctx.theme);

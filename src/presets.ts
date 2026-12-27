@@ -1,6 +1,7 @@
+import scenes from './scenes.json';
 export type ThemeMode = 'dark' | 'light';
 export type WallpaperRendering = 'auto' | 'pixelated';
-export type PresetCategory = 'rich' | 'cosmos' | 'nature' | 'zen' | 'light';
+export type PresetCategory = 'live' | 'rich' | 'cosmos' | 'nature' | 'zen' | 'light';
 
 export interface WallpaperSurfaceConfig {
   src: string;
@@ -279,6 +280,13 @@ interface PresetDef {
 }
 
 const DEFS: PresetDef[] = [
+  ...scenes.map(({id,title,mode,bg,c}): PresetDef => ({
+    id:'preset-live-'+id, title, mode:mode as ThemeMode, category:'live',
+    subtitle:'展开预览，移动鼠标互动', animated:true,
+    src:'assets/preset-live-'+id+'.svg', op:[.96,.21], swatch:[bg,c,'#ffffff'],
+    seeds:mode==='dark' ? darkPalette(bg,'#0b1017','#17202b','#f6f8ff',c,'#0b1017','#96dcef')
+      : lightPalette(bg,'#f4f5f6','#1c2634','#2b576a','#26547c'),
+  })),
   // ======================== 浓郁氛围 · RICH ATMOSPHERE (14: 8 Static + 6 Animated) ========================
   {
     id: 'preset-supercar-tail',
@@ -730,8 +738,8 @@ const DEFS: PresetDef[] = [
   },
   {
     id: 'preset-anim-sage-breeze',
-    title: '竹影清风',
-    subtitle: '竹青薄雾与晨露柔光轻拂',
+    title: '竹海萤光',
+    subtitle: '竹海萤光 · 动态插画',
     mode: 'light',
     category: 'zen',
     animated: true,
@@ -744,8 +752,8 @@ const DEFS: PresetDef[] = [
   // ======================== 东方国风与极简建筑 · ZEN & ARCHITECTURAL LIGHT (12) ========================
   {
     id: 'preset-anim-qinglv-ink',
-    title: '千里青绿',
-    subtitle: '东方青绿山水与流云金日',
+    title: '漓江帆影',
+    subtitle: '漓江帆影 · 动态插画',
     mode: 'light',
     category: 'zen',
     animated: true,
@@ -756,8 +764,8 @@ const DEFS: PresetDef[] = [
   },
   {
     id: 'preset-anim-dunhuang-sand',
-    title: '敦煌流沙',
-    subtitle: '大漠暖赭沙丘与晨日微光',
+    title: '大漠飞天',
+    subtitle: '大漠飞天 · 动态插画',
     mode: 'light',
     category: 'zen',
     animated: true,
@@ -768,8 +776,8 @@ const DEFS: PresetDef[] = [
   },
   {
     id: 'preset-anim-ink-wash',
-    title: '水墨晕染',
-    subtitle: '东方宣纸上淡墨云烟舒展',
+    title: '樱映朱塔',
+    subtitle: '樱映朱塔 · 动态插画',
     mode: 'light',
     category: 'zen',
     animated: true,
@@ -780,8 +788,8 @@ const DEFS: PresetDef[] = [
   },
   {
     id: 'preset-anim-porcelain-mist',
-    title: '素瓷流岚',
-    subtitle: '宣纸白与青瓷暖沙云晕',
+    title: '江南灯市',
+    subtitle: '江南灯市 · 动态插画',
     mode: 'light',
     category: 'zen',
     animated: true,
@@ -792,8 +800,8 @@ const DEFS: PresetDef[] = [
   },
   {
     id: 'preset-anim-zen-ripples',
-    title: '静水涟漪',
-    subtitle: '珍珠白与细线水波微漾',
+    title: '锦鲤荷塘',
+    subtitle: '锦鲤荷塘 · 动态插画',
     mode: 'light',
     category: 'zen',
     animated: true,
@@ -804,8 +812,8 @@ const DEFS: PresetDef[] = [
   },
   {
     id: 'preset-anim-window-sunlight',
-    title: '晴窗斜阳',
-    subtitle: '极简白墙上的午后暖阳光影',
+    title: '海上明灯',
+    subtitle: '海上明灯 · 动态插画',
     mode: 'light',
     category: 'zen',
     animated: true,
@@ -816,8 +824,8 @@ const DEFS: PresetDef[] = [
   },
   {
     id: 'preset-anim-mobius-gold',
-    title: '金环星轨',
-    subtitle: '象牙白底上的莫比乌斯金环',
+    title: '金阙云宫',
+    subtitle: '金阙云宫 · 动态插画',
     mode: 'light',
     category: 'zen',
     animated: true,
@@ -843,7 +851,7 @@ const DEFS: PresetDef[] = [
     title: '雾境银轿',
     subtitle: '晨雾留白与极简银灰跑车',
     mode: 'light',
-    category: 'zen',
+    category: 'light',
     animated: false,
     src: 'assets/preset-fog-coupe.webp',
     op: [0.92, 0.18],

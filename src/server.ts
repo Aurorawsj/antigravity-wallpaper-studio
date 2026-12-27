@@ -1,3 +1,5 @@
+import {engine,openEngine,home,convert,live} from './engine';
+import {latest,upgrade} from './update';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,12 +28,13 @@ import {
   isReservedLabel,
 } from './presets';
 
-const APP_URI = 'ui://wallpaper-studio/v1.3.0/app.html';
+const APP_URI = 'ui://wallpaper-studio/v1.4.0/studio.html';
 const APP_MIME_TYPE = 'text/html;profile=mcp-app';
 const MAX_RASTER_BYTES = 4 * 1024 * 1024;
 const MAX_SVG_BYTES = 512 * 1024;
 
 const ALLOWED_EXTENSIONS: Record<string, string> = {
+  '.gif': 'image/gif',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -219,6 +222,7 @@ function validateImageBytes(ext: string, buf: Buffer): { ok: boolean; error?: st
   if (buf.length === 0 || buf.length > MAX_RASTER_BYTES) {
     return { ok: false, error: `图片超过 4 MiB（当前 ${(buf.length / (1024 * 1024)).toFixed(2)} MiB），请直接拖入上传区自动压缩` };
   }
+  if (ext === '.gif') return {ok:/^GIF8[79]a/.test(buf.toString('ascii',0,6)),animated:true};
   if (ext === '.png') {
     if (!(buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47)) {
       return { ok: false, error: '无效的 PNG 文件' };
@@ -558,6 +562,7 @@ function getFullStatePayload() {
   const meta = loadStudioMeta();
   const library = loadLibrary();
   return {
+    ...preferences(),
     pluginDirName: PLUGIN_DIR_NAME,
     themeLabel: meta.themeLabel,
     syncGlobal: meta.syncGlobal,
@@ -581,7 +586,7 @@ function readAppHtml(): string {
 
 const server = new McpServer({
   name: 'wallpaper-studio',
-  version: '1.3.0',
+  version: '1.4.0',
 });
 
 server.registerResource(
@@ -818,6 +823,8 @@ server.registerTool(
       if (!resolved || path.dirname(resolved.absPath) !== ASSETS_DIR || path.basename(resolved.absPath) === 'logo.svg') {
         throw new Error('只能删除自定义上传的壁纸');
       }
+      const current=loadStudioMeta();
+      if([current.darkTheme,current.lightTheme].some(theme=>Object.values(theme.wallpapers||{}).some(w=>w?.src===src)))throw Error('正在使用这张壁纸，请先选择另一张');
       if (fs.existsSync(resolved.absPath)) fs.unlinkSync(resolved.absPath);
       const existing = readJsonSafe<LibraryAsset[]>(LIBRARY_FILE) || [];
       writeJsonAtomic(LIBRARY_FILE, existing.filter((x) => x.src !== src));
@@ -959,12 +966,83 @@ server.registerTool(
   },
 );
 
+const prefsFile=path.join(DATA_DIR,'preferences.json');
+const selectedFile=path.join(DATA_DIR,'live-selection.json');
+let restoring=false;
+function preferences(){
+ const p=readJsonSafe<{autoCheck?:boolean}>(prefsFile);
+ const [alpha,reading]=fs.existsSync(path.join(DATA_DIR,'live-window'))?fs.readFileSync(path.join(DATA_DIR,'live-window'),'utf8').split(',').map(Number):[60,18];
+ return {alpha,reading,linked:fs.existsSync(path.join(DATA_DIR,'live-window.ready'))&&fs.existsSync(path.join(DATA_DIR,'live-window')),style:readJsonSafe<number>(path.join(DATA_DIR,'light-style.json'))||0,autoCheck:p?.autoCheck!==false,homeLight:fs.existsSync(path.join(DATA_DIR,'home-light.enabled')),windows:process.platform==='win32'};
+}
+let items:ReturnType<typeof engine>=[];
+server.registerTool('app_studio_action',{
+ title:'Wallpaper Studio controls',
+ inputSchema:{alpha:z.number().int().min(5).max(90).optional(),reading:z.number().int().min(5).max(50).optional(),action:z.enum(['status','live','stopLive','liveOptions','style','engine','preview','import','still','clip','pan','nativePreview','desktop','check','update','home','auto']),id:z.string().max(40).optional(),enabled:z.boolean().optional()},
+ _meta:{ui:{visibility:['app']}}
+},async ({action,id,enabled,alpha,reading})=>{
+ try{
+  let result:Record<string,unknown>={};
+  if(action==='status')result=preferences();
+  else if(action==='stopLive'){fs.rmSync(selectedFile,{force:true});await live(PLUGIN_ROOT,DATA_DIR);result={linked:false}}
+  else if(action==='liveOptions'){
+   if(!preferences().linked)throw Error('请先启动实时联动');
+   fs.writeFileSync(path.join(DATA_DIR,'live-window'),(alpha||60)+','+(reading??18));
+  }
+  else if(action==='style'){
+    if(!id||!/^([0-9]|1[01])$/.test(id))throw Error('请选择光效');
+    writeJsonAtomic(path.join(DATA_DIR,'light-style.json'),Number(id));result=preferences();
+  }else if(action==='engine'){
+    items=engine();
+    result={items:items.map(({id,title,type,label,ext,video})=>({id,title,type,label,ext,video:!!video}))};
+  }else if(action==='check')result=await latest();
+  else if(action==='update')await upgrade(PLUGIN_ROOT,id||'');
+  else if(action==='auto'){writeJsonAtomic(prefsFile,{autoCheck:!!enabled});result=preferences()}
+  else if(action==='home'){home(PLUGIN_ROOT,DATA_DIR,!!enabled);result=preferences()}
+  else {
+    const item=items.find(x=>x.id===id);
+    if(!item)throw Error('请刷新引擎列表');
+    if(action==='live'){
+      if(restoring)throw Error('正在恢复上一场景，请稍后重试');
+      await live(PLUGIN_ROOT,DATA_DIR,item.file,alpha,reading);
+      writeJsonAtomic(selectedFile,{id:item.id});result={linked:true};
+    }else if(action==='desktop'||action==='nativePreview')openEngine(item.file,action==='nativePreview');
+    else {
+      const st=fs.lstatSync(item.preview);
+      if(!st.isFile()||st.size>MAX_RASTER_BYTES)throw Error('封面不可用');
+      const bytes=fs.readFileSync(item.preview);
+      if(action==='preview')result={dataUri:'data:'+ALLOWED_EXTENSIONS[item.ext]+';base64,'+bytes.toString('base64')};
+      else {
+        const transcode=action==='clip'||action==='still'||action==='pan';
+        const media=transcode ? await convert(DATA_DIR,item.video||item.preview,action!=='still',action==='pan') : bytes;
+        const asset=saveCustomAssetBytes(item.title,transcode?'.webp':item.ext,media);
+        result={asset,library:loadLibrary()};
+      }
+    }
+  }
+  return {content:[{type:'text' as const,text:'ok'}],structuredContent:result};
+ }catch(e){return {isError:true,content:[{type:'text' as const,text:e instanceof Error?e.message:'操作失败'}]}}
+});
+
 async function main() {
   ensureDirectories();
+  fs.rmSync(path.join(DATA_DIR,'live-window.ready'),{force:true});
+  if(preferences().homeLight)home(PLUGIN_ROOT,DATA_DIR,true);
   loadStudioMeta();
   loadLibrary();
   const transport = new StdioServerTransport();
   await server.connect(transport);
+  const selected=readJsonSafe<{id:string}>(selectedFile);
+  if(selected?.id&&process.platform==='win32'){
+    try{
+      const item=engine().find(e=>e.id===selected.id);
+      if(item){
+        restoring=true;
+        const {alpha,reading}=preferences();
+        await live(PLUGIN_ROOT,DATA_DIR,item.file,alpha,reading);
+      }
+    }catch{console.error('Start Wallpaper Engine and select a scene to reconnect')}
+    finally{restoring=false}
+  }
 }
 
 main().catch((err) => {

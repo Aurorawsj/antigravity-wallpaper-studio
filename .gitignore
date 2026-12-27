@@ -8,3 +8,4 @@ Thumbs.db
 # Local imports are private
 /assets/wp-*
 /wallpaper-studio-v*.zip
+/studio-update.json

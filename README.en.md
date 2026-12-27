@@ -10,7 +10,7 @@
 
 [![Antigravity Plugin](https://img.shields.io/badge/Antigravity-Native%20Plugin-111318?style=flat-square)](https://github.com/Aurorawsj/antigravity-wallpaper-studio)
 [![MCP App](https://img.shields.io/badge/UI-MCP%20App-255c8a?style=flat-square)](https://modelcontextprotocol.io)
-[![Wallpapers](https://img.shields.io/badge/Presets-64%20(34%20Static%20%2B%2030%20Animated)-2d7a6f?style=flat-square)](#highlights)
+[![Wallpapers](https://img.shields.io/badge/Presets-80%20(34%20Static%20%2B%2046%20Animated)-2d7a6f?style=flat-square)](#highlights)
 [![License: MIT](https://img.shields.io/badge/License-MIT-6b7280?style=flat-square)](LICENSE)
 
 [简体中文](README.md) · English
@@ -21,7 +21,9 @@
 
 ## Highlights
 
-- **64 Curated Presets** — **34** high-resolution CC0 / NASA Public Domain photographs + **30** pure-CSS animated ambient SVGs (**34 Dark + 30 Light**) spanning Rich Cinema, Cosmos & Aurora, Mountains & Ocean, Eastern Zen & Architecture, and Airy Morandi Mesh.
+**16 interactive scenes.** Choose 互动 and move the pointer over a tile or preview. Select 展开 to explore the wallpaper with parallax, ripples, petals or light trails. Windows also offers an optional click-through home pointer overlay via PowerShell and WPF. It uses the foreground window title and bounds, without logging coordinates. Home and chat play the SVG animations automatically.
+
+- **80 Curated Presets** — **34** high-resolution CC0 / NASA Public Domain photographs + **46** animated SVGs (**42 Dark + 38 Light** overall) spanning Rich Cinema, Cosmos & Aurora, Mountains & Ocean, Eastern Zen & Architecture, and Airy Morandi Mesh.
 - **Instant Global Apply** — One click updates both Dark and Light theme slots simultaneously by default, so your Antigravity desktop updates immediately regardless of OS/App theme mode (with optional separate Dark/Light mode editing).
 - **Always-Visible Opacity Sliders** — Direct **Home Opacity** and **Chat Opacity** sliders sit right below the live preview (plus an optional **Chat Column** layer in Fine-Tune).
 - **Custom Upload & Smart Palette** — Drag-and-drop `PNG · JPG · WebP (including animated) · SVG` with automatic WebP compression, local path import, and WCAG AA palette extraction.
@@ -34,7 +36,7 @@
   <tr>
     <td width="50%" align="center">
       <img src="docs/images/ui-gallery-dark.png" alt="Dark Gallery" width="100%" />
-      <sub><b>Dark Atmosphere · 64-Wallpaper Gallery & Direct Opacity Sliders</b></sub>
+      <sub><b>Dark Atmosphere · 80-Wallpaper Gallery & Direct Opacity Sliders</b></sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/images/ui-gallery-light.png" alt="Light Gallery" width="100%" />
@@ -80,3 +82,12 @@ Global sync updates the active Studio color overrides in `~/.gemini/config/confi
 ## License
 
 Released under the [MIT License](LICENSE).
+
+
+## Windows integration
+
+The Engine tab discovers local Steam Workshop previews. Import stills, animated previews, a silent four-second video loop, or a gently moving cover. Conversion requires FFmpeg with libwebp. Interactive originals require a running Wallpaper Engine and change the Windows desktop only after confirmation. No Workshop media is distributed.
+
+The studio checks the latest GitHub release at launch and every 30 minutes while visible. Disable checks in Adjust. Installation requires confirmation, checks the package against the same release's SHA-256 and preserves user themes and images. Restart Antigravity after updating.
+
+Live mode uses a separate Wallpaper Engine render window over the foreground Antigravity client area. Clicks pass through by default. Hold Alt for interaction supported by the original scene. Adjust the two intensity settings in Adjust or stop the link in Engine. Startup restoration needs a running Wallpaper Engine. The 12 optional home effects are independent of the chosen wallpaper.
