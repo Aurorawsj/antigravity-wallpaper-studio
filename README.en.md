@@ -27,7 +27,9 @@ Drag any gallery category to reorder it, or focus it and press Alt + Left / Righ
 
 - **80 Curated Presets** — **34** high-resolution CC0 / NASA Public Domain photographs + **46** animated SVGs (**42 Dark + 38 Light** overall) spanning Rich Cinema, Cosmos & Aurora, Mountains & Ocean, Eastern Zen & Architecture, and Airy Morandi Mesh.
 - **Instant Global Apply** — One click updates both Dark and Light theme slots simultaneously by default, so your Antigravity desktop updates immediately regardless of OS/App theme mode (with optional separate Dark/Light mode editing).
-- **Always-Visible Opacity Sliders** — Direct **Home Opacity** and **Chat Opacity** sliders sit right below the live preview (plus an optional **Chat Column** layer in Fine-Tune).
+- **Translucent Sidebar & Card Blending (v1.5)** — Native `#rrggbbaa` opacity sliders for **Sidebar Tint** and **Card / Button Glass** soften the sidebar seam across all platforms and persist across wallpaper switches. On Windows, an optional click-through **Sidebar Wallpaper Veil** projects the active wallpaper seamlessly onto the left sidebar with full-window alignment and soft right-edge feathering.
+- **Instant Search, Favorites & Engine Filtering (v1.5)** — Filter 80+ wallpapers by keyword or star your favorites into a reorderable **Favorites** chip; search and filter local Wallpaper Engine items by `Scene / Video / Web` (now supporting `.mp4`, `.webm`, and `.mov`).
+- **Always-Visible Opacity Sliders** — Direct **Home**, **Chat**, and **Sidebar** opacity sliders sit right below the live preview (plus **Chat Column** and **Sidebar Width** controls in Adjust).
 - **Custom Upload & Smart Palette** — Drag-and-drop `PNG · JPG · WebP (including animated) · SVG` with automatic WebP compression, local path import, and WCAG AA palette extraction.
 
 ---

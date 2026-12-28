@@ -33,10 +33,10 @@ export function install(root:string,zip:Buffer,v:string,digest:string){
  if(crypto.createHash('sha256').update(zip).digest('hex')!==digest)throw Error('更新包校验失败');
  let bytes=0;
  const files=unzipSync(zip,{filter:entry=>{
-   if(!/^(plugin\.json|mcp_config\.json|dist\/(app\.html|server\.cjs|home\.ps1|live\.ps1)|assets\/(logo\.svg|preset-[\w-]+\.(webp|svg)))$/.test(entry.name))return false;
+   if(!/^(plugin\.json|mcp_config\.json|dist\/(app\.html|server\.cjs|home\.ps1|live\.ps1|sidebar\.ps1)|assets\/(logo\.svg|preset-[\w-]+\.(webp|svg)))$/.test(entry.name))return false;
    bytes+=entry.originalSize;if(bytes>85e6)throw Error('更新包展开过大');return true;
  }});
- for(const name of ['plugin.json','mcp_config.json','dist/server.cjs','dist/app.html','dist/home.ps1','dist/live.ps1','assets/logo.svg'])if(!files[name]?.length)throw Error('更新包不完整');
+ for(const name of ['plugin.json','mcp_config.json','dist/server.cjs','dist/app.html','dist/home.ps1','dist/live.ps1','dist/sidebar.ps1','assets/logo.svg'])if(!files[name]?.length)throw Error('更新包不完整');
  const plugin=JSON.parse(Buffer.from(files['plugin.json']).toString());
  if(plugin.name!=='wallpaper-studio'||plugin.version!==v)throw Error('版本不匹配');
  const backups=new Map<string,Buffer|null>();

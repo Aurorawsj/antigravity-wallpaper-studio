@@ -31,12 +31,41 @@ try {
   }
   const initial = await call('app_get_state');
   assert.deepEqual(initial.filterOrder.slice(0,2), ['all','zen']);
+  assert.ok(initial.filterOrder.includes('favorites'));
   const reversed = [...initial.filterOrder].reverse();
   const sort = order => call('app_studio_action', {action:'sort',order});
   await sort(reversed);
   assert.deepEqual((await call('app_get_state')).filterOrder, reversed);
   assert.deepEqual((await sort(['zen','zen','obsolete'])).filterOrder, ['zen', ...initial.filterOrder.filter(k=>k!=='zen')]);
   await sort(initial.filterOrder);
+
+  // Favorites toggle & persistence
+  const fav1 = await call('app_studio_action', {action:'favorite', id:'preset-starry-coast'});
+  assert.deepEqual(fav1.favorites, ['preset-starry-coast']);
+  assert.deepEqual((await call('app_get_state')).favorites, ['preset-starry-coast']);
+  const fav2 = await call('app_studio_action', {action:'favorite', id:'preset-starry-coast'});
+  assert.deepEqual(fav2.favorites, []);
+
+  // Sidebar overlay prefs & PNG cache sync (keep enabled:false during test so no GUI spawns)
+  const sbPref = await call('app_studio_action', {action:'sidebar', enabled:false, opacity:26, width:272});
+  assert.equal(sbPref.sidebarOpacity, 26);
+  assert.equal(sbPref.sidebarWidth, 272);
+  assert.equal(sbPref.sidebarVeil, false);
+  const tinyPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const sbImg = await call('app_studio_action', {action:'sidebarImage', src:'assets/preset-live-lantern.svg', base64:tinyPng});
+  assert.equal(sbImg.synced, true);
+  const badImg = await client.callTool({name:'app_studio_action', arguments:{action:'sidebarImage', src:'assets/x.svg', base64:Buffer.from('not-png').toString('base64')}});
+  assert.equal(badImg.isError, true);
+
+  // GIF direct import must never write raw .gif into assets/
+  const fakeGif = path.join(home, 'anim.gif');
+  fs.writeFileSync(fakeGif, Buffer.from('GIF89a\x01\x00\x01\x00\x00\x00\x00;'));
+  const gifRes = await client.callTool({name:'app_import_local_file', arguments:{filePath:fakeGif}});
+  if (!gifRes.isError) {
+    assert.ok(String(gifRes.structuredContent.asset.src).endsWith('.webp'), 'GIF must transcode to .webp');
+  }
+  assert.equal(fs.readdirSync(path.join(root, 'assets')).some(f => f.endsWith('.gif')), false);
+
   assert.equal(initial.presets.length,80);
   assert.equal(initial.presets.filter(p => p.animated).length,46);
   const presets = initial.presets.sort((a,b)=>a.mode.localeCompare(b.mode));
@@ -59,12 +88,24 @@ try {
   const data = await call('app_get_state');
   data.darkTheme.wallpapers.home.opacity=.61;
   data.darkTheme.wallpapers.chat.opacity=.23;
+  data.darkTheme.seeds.sidebar = '#0b10178c';
+  data.darkTheme.seeds.sidebarStrong = '#0b10178c';
+  data.darkTheme.seeds.card = '#17202bb8';
+  data.darkTheme.seeds.cardStrong = '#17202bb8';
   const saved = await call('app_save_themes',data);
   assert.equal(saved.lightTheme.wallpapers.home.opacity,.61);
   assert.equal(saved.lightTheme.wallpapers.chat.opacity,.23);
+  assert.equal(saved.darkTheme.seeds.sidebar, '#0b10178c');
+  assert.equal(saved.lightTheme.seeds.card, '#17202bb8');
+
+  // Switching presets preserves custom sidebar/card alpha translucency
+  const afterPreset = await call('app_apply_preset', {presetId: presets[0].id, syncGlobal: true});
+  assert.ok(afterPreset.darkTheme.seeds.sidebar.endsWith('8c'), 'sidebar alpha preserved across presets');
+  assert.ok(afterPreset.darkTheme.seeds.card.endsWith('b8'), 'card alpha preserved across presets');
+
   const separate = await call('app_apply_preset',{presetId:presets.at(-1).id,syncGlobal:false,targetMode:'light'});
-  assert.deepEqual(separate.darkTheme.wallpapers,saved.darkTheme.wallpapers);
-  console.log('PASS: 80 presets, desktop colors, both theme files, opacity, independent slots');
+  assert.deepEqual(separate.darkTheme.wallpapers,afterPreset.darkTheme.wallpapers);
+  console.log('PASS: 80 presets, desktop colors, both theme files, opacity, translucent sidebar/cards, favorites, GIF guard, independent slots');
 } finally {
   await client.close();
   fs.rmSync(home,{recursive:true,force:true});

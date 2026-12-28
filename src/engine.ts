@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {execFile,spawn,execFileSync} from 'node:child_process';
+// @ts-ignore bundled via esbuild text loader as fallback for older in-app updaters
+import sidebarScriptSource from './sidebar.ps1';
 const sys=path.join(process.env.SystemRoot||'C:\\Windows','System32');
 const ps=path.join(sys,'WindowsPowerShell/v1.0/powershell.exe');
 const dirs=(p:string)=>fs.existsSync(p)?fs.readdirSync(p,{withFileTypes:true}).filter(d=>d.isDirectory()).map(d=>path.join(p,d.name)):[];
@@ -25,7 +27,7 @@ export function engine(){
         const st=fs.lstatSync(preview);
         if(!st.isFile()||st.size>4*1024*1024)continue;
         const title=String(p.title||path.basename(dir)).slice(0,110);
-        const video=type==='video' && typeof p.file==='string' && path.basename(p.file)===p.file && /\.mp4$/i.test(p.file) ? path.join(dir,p.file) : '';
+        const video=type==='video' && typeof p.file==='string' && path.basename(p.file)===p.file && /\.(mp4|webm|mov)$/i.test(p.file) ? path.join(dir,p.file) : '';
         out.push({video,id:crypto.createHash('sha256').update(file).digest('hex').slice(0,20),title,type,label,file,preview,ext:path.extname(preview).toLowerCase()});
       }catch{}
     }
@@ -94,4 +96,40 @@ export async function live(root:string,data:string,project?:string,alpha=60,read
   }
   throw Error('等待 Wallpaper Engine 渲染超时，请确认已启动引擎');
  }catch(e){fs.rmSync(marker,{force:true});throw e}
+}
+
+export interface SidebarOverlayState {
+  enabled: boolean;
+  opacity: number;
+  width: number;
+  imagePath: string;
+  fallbackPath: string;
+  revision: number;
+}
+
+let sidebarProc: ReturnType<typeof spawn> | undefined;
+export function sidebarOverlay(root: string, data: string, state: SidebarOverlayState) {
+  if (process.platform !== 'win32') return;
+  const stateFile = path.join(data, 'sidebar-state.json');
+  const liveReadyFile = path.join(data, 'live-window.ready');
+  if (!state.enabled || state.opacity <= 0) {
+    fs.rmSync(stateFile, { force: true });
+    return;
+  }
+  const tmpFile = `${stateFile}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(tmpFile, JSON.stringify(state) + '\n', 'utf8');
+  fs.renameSync(tmpFile, stateFile);
+  if (sidebarProc?.exitCode === null) return;
+  let scriptPath = path.join(root, 'dist', 'sidebar.ps1');
+  if (!fs.existsSync(scriptPath)) {
+    scriptPath = path.join(data, 'sidebar.ps1');
+    fs.writeFileSync(scriptPath, String(sidebarScriptSource || ''), 'utf8');
+  }
+  sidebarProc = spawn(
+    ps,
+    ['-NoProfile', '-STA', '-File', scriptPath, '-OwnerPid', String(process.pid), '-StateFile', stateFile, '-LiveReadyFile', liveReadyFile],
+    { windowsHide: true, stdio: 'ignore' },
+  );
+  sidebarProc.on('error', () => console.error('Unable to start Sidebar Overlay'));
+  sidebarProc.unref();
 }

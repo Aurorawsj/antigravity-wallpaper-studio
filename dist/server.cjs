@@ -7321,6 +7321,7 @@ var labels = {
   rich: "\u6D53\u90C1\u91CD\u5F69",
   cosmos: "\u661F\u7A7A\u6781\u5149",
   nature: "\u5C71\u6D77\u81EA\u7136",
+  favorites: "\u6536\u85CF",
   custom: "\u6211\u7684"
 };
 var defaults = Object.keys(labels);
@@ -7334,6 +7335,264 @@ var import_node_fs = __toESM(require("node:fs"));
 var import_node_path = __toESM(require("node:path"));
 var import_node_crypto = __toESM(require("node:crypto"));
 var import_node_child_process = require("node:child_process");
+
+// src/sidebar.ps1
+var sidebar_default = `param([int]$OwnerPid,[string]$StateFile,[string]$LiveReadyFile)
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
+Add-Type @"
+using System;
+using System.Text;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+public static class SidebarHost {
+  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L,T,R,B; }
+  [StructLayout(LayoutKind.Sequential)] public struct Pt { public int X,Y; }
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int len);
+  [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out Rect rect);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref Pt p);
+  [DllImport("user32.dll")] public static extern bool GetCursorPos(out Pt p);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+  [DllImport("user32.dll")] public static extern int GetDpiForWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int i, int v);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int height, int flags);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+  public static void EnableDpi() {
+    try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch {}
+  }
+  public static double DpiScale(IntPtr h) {
+    try { int d = GetDpiForWindow(h); return d > 0 ? d / 96.0 : 1.0; } catch { return 1.0; }
+  }
+  public static bool TryAntigravity(out IntPtr hwnd, out int x, out int y, out int w, out int h, out double dpi, out bool zoomed, out bool isHome) {
+    hwnd = GetForegroundWindow(); x = y = w = h = 0; dpi = 1.0; zoomed = false; isHome = false;
+    if (hwnd == IntPtr.Zero || IsIconic(hwnd)) return false;
+    int pid; GetWindowThreadProcessId(hwnd, out pid);
+    string proc = "";
+    try { proc = Process.GetProcessById(pid).ProcessName.ToLowerInvariant(); } catch { return false; }
+    if (proc != "antigravity") return false;
+    var sb = new StringBuilder(260); GetWindowText(hwnd, sb, 260);
+    string caption = sb.ToString();
+    if (!caption.Equals("Antigravity", StringComparison.OrdinalIgnoreCase) && !caption.EndsWith("Antigravity", StringComparison.OrdinalIgnoreCase)) return false;
+    Rect rc; if (!GetClientRect(hwnd, out rc)) return false;
+    Pt origin = new Pt(); ClientToScreen(hwnd, ref origin);
+    dpi = DpiScale(hwnd);
+    x = origin.X; y = origin.Y; w = rc.R - rc.L; h = rc.B - rc.T;
+    zoomed = IsZoomed(hwnd);
+    isHome = caption.Equals("Antigravity", StringComparison.OrdinalIgnoreCase);
+    return w >= (int)(620 * dpi) && h >= (int)(240 * dpi);
+  }
+}
+"@
+[SidebarHost]::EnableDpi()
+$owner = [Diagnostics.Process]::GetProcessById($OwnerPid)
+
+$w = [Windows.Window]::new()
+$w.WindowStyle = 'None'
+$w.ResizeMode = 'NoResize'
+$w.ShowInTaskbar = $false
+$w.ShowActivated = $false
+$w.AllowsTransparency = $true
+$w.Background = 'Transparent'
+$w.Topmost = $true
+$w.IsHitTestVisible = $false
+$w.Opacity = 0
+$w.Width = 260
+$w.Height = 600
+
+$clip = [Windows.Controls.Border]::new()
+$clip.ClipToBounds = $true
+$clip.CornerRadius = [Windows.CornerRadius]::new(8, 0, 0, 8)
+
+$mask = [Windows.Media.LinearGradientBrush]::new()
+$mask.StartPoint = [Windows.Point]::new(0, 0)
+$mask.EndPoint = [Windows.Point]::new(1, 0)
+$mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(255, 255, 255, 255), 0.0))
+$mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(255, 255, 255, 255), 0.85))
+$mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(110, 255, 255, 255), 0.95))
+$mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(0, 255, 255, 255), 1.0))
+$clip.OpacityMask = $mask
+
+$canvas = [Windows.Controls.Canvas]::new()
+$canvas.ClipToBounds = $true
+
+$frame = [Windows.Controls.Grid]::new()
+$frame.ClipToBounds = $true
+[Windows.Controls.Canvas]::SetLeft($frame, 0)
+[Windows.Controls.Canvas]::SetTop($frame, 0)
+
+$img = [Windows.Controls.Image]::new()
+$img.Stretch = 'UniformToFill'
+$img.HorizontalAlignment = 'Center'
+$img.VerticalAlignment = 'Center'
+[Windows.Media.RenderOptions]::SetBitmapScalingMode($img, [Windows.Media.BitmapScalingMode]::HighQuality)
+
+[void]$frame.Children.Add($img)
+[void]$canvas.Children.Add($frame)
+$clip.Child = $canvas
+$w.Content = $clip
+
+$w.Show()
+$hwndSelf = [Windows.Interop.WindowInteropHelper]::new($w).Handle
+[void][SidebarHost]::SetWindowLong($hwndSelf, -20, ([SidebarHost]::GetWindowLong($hwndSelf, -20) -bor 0x080800A0))
+[void][SidebarHost]::ShowWindow($hwndSelf, 0)
+
+function Load-BitmapSafe([string]$path) {
+  if ([string]::IsNullOrWhiteSpace($path) -or ![IO.File]::Exists($path)) { return $null }
+  try {
+    $bytes = [IO.File]::ReadAllBytes($path)
+    if ($bytes.Length -lt 16) { return $null }
+    $ms = New-Object IO.MemoryStream (,$bytes)
+    $bi = New-Object Windows.Media.Imaging.BitmapImage
+    $bi.BeginInit()
+    $bi.CacheOption = [Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+    $bi.StreamSource = $ms
+    $bi.EndInit()
+    $bi.Freeze()
+    $ms.Dispose()
+    return $bi
+  } catch {
+    return $null
+  }
+}
+
+$script:lastTick = [DateTime]::MinValue
+$script:lastImageKey = ''
+$script:enabled = $false
+$script:opacity = 0.22
+$script:widthDip = 260
+$script:hasImage = $false
+$script:shown = $false
+$script:lx = -99999; $script:ly = -99999; $script:lw = -1; $script:lh = -1; $script:lfw = -1; $script:lzoom = $false
+$script:curAlpha = 0.0
+$script:pollCounter = 0
+
+function Reload-State {
+  if (![IO.File]::Exists($StateFile)) { $script:enabled = $false; return }
+  $mtime = [IO.File]::GetLastWriteTimeUtc($StateFile)
+  if ($mtime -eq $script:lastTick) { return }
+  $script:lastTick = $mtime
+  try {
+    $cfg = Get-Content -LiteralPath $StateFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    $script:enabled = [bool]$cfg.enabled
+    $opVal = [double]$cfg.opacity
+    if ($opVal -gt 1.0) { $opVal = $opVal / 100.0 }
+    $script:opacity = [Math]::Max(0.0, [Math]::Min(0.65, $opVal))
+    $wd = [int]$cfg.width
+    if ($wd -lt 160) { $wd = 260 }
+    $script:widthDip = [Math]::Max(160, [Math]::Min(440, $wd))
+
+    $imgPath = [string]$cfg.imagePath
+    $fbPath = [string]$cfg.fallbackPath
+    $imgStamp = if ($imgPath -and [IO.File]::Exists($imgPath)) { [IO.File]::GetLastWriteTimeUtc($imgPath).Ticks } else { 0 }
+    $fbStamp = if ($fbPath -and [IO.File]::Exists($fbPath)) { [IO.File]::GetLastWriteTimeUtc($fbPath).Ticks } else { 0 }
+    $imgKey = "$imgPath|$imgStamp|$fbPath|$fbStamp|$($cfg.revision)"
+    if ($imgKey -ne $script:lastImageKey) {
+      $bmp = $null
+      if ($imgPath -and !$imgPath.EndsWith('.svg', [StringComparison]::OrdinalIgnoreCase)) {
+        $bmp = Load-BitmapSafe $imgPath
+      }
+      if ($null -eq $bmp -and $fbPath) {
+        $bmp = Load-BitmapSafe $fbPath
+      }
+      if ($null -ne $bmp) {
+        $img.Source = $bmp
+        $script:hasImage = $true
+        $script:lastImageKey = $imgKey
+      } else {
+        $script:hasImage = $false
+      }
+    }
+  } catch {}
+}
+
+Reload-State
+
+$timer = [Windows.Threading.DispatcherTimer]::new()
+$timer.Add_Tick({
+  try {
+    if ($owner.HasExited -or ![IO.File]::Exists($StateFile)) {
+      $timer.Stop(); $w.Close(); return
+    }
+    $script:pollCounter++
+    if (($script:pollCounter % 3) -eq 0) { Reload-State }
+    if (!$script:enabled -or $script:opacity -le 0.005 -or !$script:hasImage -or ($LiveReadyFile -and [IO.File]::Exists($LiveReadyFile))) {
+      if ($script:shown) {
+        $w.Opacity = 0; $script:curAlpha = 0.0
+        [void][SidebarHost]::ShowWindow($hwndSelf, 0)
+        $script:shown = $false
+      }
+      $timer.Interval = [TimeSpan]::FromMilliseconds(160)
+      return
+    }
+
+    $fg = [IntPtr]::Zero
+    $gx = 0; $gy = 0; $gw = 0; $gh = 0; $dpi = 1.0; $zoomed = $false; $isHome = $false
+    if (![SidebarHost]::TryAntigravity([ref]$fg, [ref]$gx, [ref]$gy, [ref]$gw, [ref]$gh, [ref]$dpi, [ref]$zoomed, [ref]$isHome)) {
+      if ($script:shown) {
+        $w.Opacity = 0; $script:curAlpha = 0.0
+        [void][SidebarHost]::ShowWindow($hwndSelf, 0)
+        $script:shown = $false
+      }
+      $timer.Interval = [TimeSpan]::FromMilliseconds(130)
+      return
+    }
+
+    $sidePx = [Math]::Min([int][Math]::Round($script:widthDip * $dpi), [int]($gw * 0.42))
+    $srcVisual = [Windows.PresentationSource]::FromVisual($w)
+    $wpfScale = if ($null -ne $srcVisual -and $null -ne $srcVisual.CompositionTarget) { $srcVisual.CompositionTarget.TransformToDevice.M11 } else { $dpi }
+    if ($wpfScale -le 0) { $wpfScale = $dpi }
+    $fullW = $gw / $wpfScale
+    $fullH = $gh / $wpfScale
+
+    if (!$script:shown -or $script:lx -ne $gx -or $script:ly -ne $gy -or $script:lw -ne $sidePx -or $script:lh -ne $gh -or [Math]::Abs($script:lfw - $fullW) -gt 0.5 -or $script:lzoom -ne $zoomed) {
+      $script:lx = $gx; $script:ly = $gy; $script:lw = $sidePx; $script:lh = $gh; $script:lfw = $fullW; $script:lzoom = $zoomed
+      $clip.CornerRadius = if ($zoomed) { [Windows.CornerRadius]::new(0) } else { [Windows.CornerRadius]::new(8, 0, 0, 8) }
+      $frame.Width = $fullW
+      $frame.Height = $fullH
+      [void][SidebarHost]::SetWindowPos($hwndSelf, [IntPtr](-1), $gx, $gy, $sidePx, $gh, 0x0050)
+      $script:shown = $true
+    }
+
+    $target = $script:opacity
+    if ($target -gt 0.32) {
+      $pt = [SidebarHost+Pt]::new()
+      if ([SidebarHost]::GetCursorPos([ref]$pt)) {
+        if ($pt.X -ge $gx -and $pt.X -le ($gx + $sidePx) -and $pt.Y -ge $gy -and $pt.Y -le ($gy + $gh)) {
+          $target = [Math]::Min($target, 0.28)
+        }
+      }
+    }
+
+    $diff = $target - $script:curAlpha
+    if ([Math]::Abs($diff) -gt 0.008) {
+      $script:curAlpha += [Math]::Sign($diff) * [Math]::Min(0.045, [Math]::Abs($diff))
+      $w.Opacity = $script:curAlpha
+      $timer.Interval = [TimeSpan]::FromMilliseconds(22)
+    } else {
+      if ($script:curAlpha -ne $target) {
+        $script:curAlpha = $target
+        $w.Opacity = $target
+      }
+      $timer.Interval = [TimeSpan]::FromMilliseconds(45)
+    }
+  } catch {
+    $w.Opacity = 0
+    [Console]::Error.WriteLine($_.Exception.Message)
+    $timer.Stop(); $w.Close()
+  }
+})
+$timer.Interval = [TimeSpan]::FromMilliseconds(50)
+$timer.Start()
+$w.Add_Closed({ [Windows.Threading.Dispatcher]::CurrentDispatcher.BeginInvokeShutdown([Windows.Threading.DispatcherPriority]::Normal) })
+[Windows.Threading.Dispatcher]::Run()
+`;
+
+// src/engine.ts
 var sys = import_node_path.default.join(process.env.SystemRoot || "C:\\Windows", "System32");
 var ps = import_node_path.default.join(sys, "WindowsPowerShell/v1.0/powershell.exe");
 var dirs = (p) => import_node_fs.default.existsSync(p) ? import_node_fs.default.readdirSync(p, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => import_node_path.default.join(p, d.name)) : [];
@@ -7357,7 +7616,7 @@ function engine() {
         const st = import_node_fs.default.lstatSync(preview);
         if (!st.isFile() || st.size > 4 * 1024 * 1024) continue;
         const title = String(p.title || import_node_path.default.basename(dir)).slice(0, 110);
-        const video = type === "video" && typeof p.file === "string" && import_node_path.default.basename(p.file) === p.file && /\.mp4$/i.test(p.file) ? import_node_path.default.join(dir, p.file) : "";
+        const video = type === "video" && typeof p.file === "string" && import_node_path.default.basename(p.file) === p.file && /\.(mp4|webm|mov)$/i.test(p.file) ? import_node_path.default.join(dir, p.file) : "";
         out.push({ video, id: import_node_crypto.default.createHash("sha256").update(file2).digest("hex").slice(0, 20), title, type, label, file: file2, preview, ext: import_node_path.default.extname(preview).toLowerCase() });
       } catch {
       }
@@ -7455,6 +7714,32 @@ async function live(root, data, project, alpha = 60, reading = 18) {
     import_node_fs.default.rmSync(marker, { force: true });
     throw e;
   }
+}
+var sidebarProc;
+function sidebarOverlay(root, data, state) {
+  if (process.platform !== "win32") return;
+  const stateFile = import_node_path.default.join(data, "sidebar-state.json");
+  const liveReadyFile = import_node_path.default.join(data, "live-window.ready");
+  if (!state.enabled || state.opacity <= 0) {
+    import_node_fs.default.rmSync(stateFile, { force: true });
+    return;
+  }
+  const tmpFile = `${stateFile}.tmp-${process.pid}-${Date.now()}`;
+  import_node_fs.default.writeFileSync(tmpFile, JSON.stringify(state) + "\n", "utf8");
+  import_node_fs.default.renameSync(tmpFile, stateFile);
+  if (sidebarProc?.exitCode === null) return;
+  let scriptPath = import_node_path.default.join(root, "dist", "sidebar.ps1");
+  if (!import_node_fs.default.existsSync(scriptPath)) {
+    scriptPath = import_node_path.default.join(data, "sidebar.ps1");
+    import_node_fs.default.writeFileSync(scriptPath, String(sidebar_default || ""), "utf8");
+  }
+  sidebarProc = (0, import_node_child_process.spawn)(
+    ps,
+    ["-NoProfile", "-STA", "-File", scriptPath, "-OwnerPid", String(process.pid), "-StateFile", stateFile, "-LiveReadyFile", liveReadyFile],
+    { windowsHide: true, stdio: "ignore" }
+  );
+  sidebarProc.on("error", () => console.error("Unable to start Sidebar Overlay"));
+  sidebarProc.unref();
 }
 
 // src/update.ts
@@ -7953,7 +8238,7 @@ function unzipSync(data, opts) {
 }
 
 // package.json
-var version = "1.4.1";
+var version = "1.5.0";
 
 // src/update.ts
 var repo = "https://github.com/Aurorawsj/antigravity-wallpaper-studio";
@@ -7991,12 +8276,12 @@ function install(root, zip, v, digest) {
   if (import_node_crypto2.default.createHash("sha256").update(zip).digest("hex") !== digest) throw Error("\u66F4\u65B0\u5305\u6821\u9A8C\u5931\u8D25");
   let bytes = 0;
   const files = unzipSync(zip, { filter: (entry) => {
-    if (!/^(plugin\.json|mcp_config\.json|dist\/(app\.html|server\.cjs|home\.ps1|live\.ps1)|assets\/(logo\.svg|preset-[\w-]+\.(webp|svg)))$/.test(entry.name)) return false;
+    if (!/^(plugin\.json|mcp_config\.json|dist\/(app\.html|server\.cjs|home\.ps1|live\.ps1|sidebar\.ps1)|assets\/(logo\.svg|preset-[\w-]+\.(webp|svg)))$/.test(entry.name)) return false;
     bytes += entry.originalSize;
     if (bytes > 85e6) throw Error("\u66F4\u65B0\u5305\u5C55\u5F00\u8FC7\u5927");
     return true;
   } });
-  for (const name of ["plugin.json", "mcp_config.json", "dist/server.cjs", "dist/app.html", "dist/home.ps1", "dist/live.ps1", "assets/logo.svg"]) if (!files[name]?.length) throw Error("\u66F4\u65B0\u5305\u4E0D\u5B8C\u6574");
+  for (const name of ["plugin.json", "mcp_config.json", "dist/server.cjs", "dist/app.html", "dist/home.ps1", "dist/live.ps1", "dist/sidebar.ps1", "assets/logo.svg"]) if (!files[name]?.length) throw Error("\u66F4\u65B0\u5305\u4E0D\u5B8C\u6574");
   const plugin = JSON.parse(Buffer.from(files["plugin.json"]).toString());
   if (plugin.name !== "wallpaper-studio" || plugin.version !== v) throw Error("\u7248\u672C\u4E0D\u5339\u914D");
   const backups = /* @__PURE__ */ new Map();
@@ -38597,17 +38882,20 @@ function isReservedLabel(label) {
 }
 
 // src/server.ts
-var APP_URI = "ui://wallpaper-studio/v1.4.1/studio.html";
+var APP_URI = `ui://wallpaper-studio/v${version}/studio.html`;
 var APP_MIME_TYPE = "text/html;profile=mcp-app";
 var MAX_RASTER_BYTES = 4 * 1024 * 1024;
 var MAX_SVG_BYTES = 512 * 1024;
 var ALLOWED_EXTENSIONS = {
-  ".gif": "image/gif",
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
   ".svg": "image/svg+xml"
+};
+var PREVIEW_EXTENSIONS = {
+  ...ALLOWED_EXTENSIONS,
+  ".gif": "image/gif"
 };
 function parseCliArgs(argv) {
   let pluginRoot = import_node_path3.default.resolve(__dirname, "..");
@@ -38756,7 +39044,6 @@ function validateImageBytes(ext, buf) {
   if (buf.length === 0 || buf.length > MAX_RASTER_BYTES) {
     return { ok: false, error: `\u56FE\u7247\u8D85\u8FC7 4 MiB\uFF08\u5F53\u524D ${(buf.length / (1024 * 1024)).toFixed(2)} MiB\uFF09\uFF0C\u8BF7\u76F4\u63A5\u62D6\u5165\u4E0A\u4F20\u533A\u81EA\u52A8\u538B\u7F29` };
   }
-  if (ext === ".gif") return { ok: /^GIF8[79]a/.test(buf.toString("ascii", 0, 6)), animated: true };
   if (ext === ".png") {
     if (!(buf.length >= 8 && buf[0] === 137 && buf[1] === 80 && buf[2] === 78 && buf[3] === 71)) {
       return { ok: false, error: "\u65E0\u6548\u7684 PNG \u6587\u4EF6" };
@@ -38948,6 +39235,7 @@ function saveStudioAndThemes(next, changeMode = false) {
   writeJsonAtomic(STUDIO_META_FILE, meta3);
   const notice = refreshDesktop(meta3, changeMode);
   if (notice) warnings.push(notice);
+  syncSidebarOverlay(meta3);
   return { meta: meta3, warnings, writtenFiles };
 }
 function loadLibrary() {
@@ -39056,7 +39344,7 @@ function readAppHtml() {
 }
 var server = new McpServer({
   name: "wallpaper-studio",
-  version: "1.4.1"
+  version
 });
 server.registerResource(
   "Wallpaper Studio UI",
@@ -39081,7 +39369,7 @@ server.registerTool(
   "open_wallpaper_studio",
   {
     title: "\u58C1\u7EB8\u5DE5\u574A",
-    description: "\u6253\u5F00 Antigravity \u58C1\u7EB8\u5DE5\u574A\u4EA4\u4E92\u754C\u9762\uFF1A\u5185\u7F6E 52 \u5957\u52A8\u9759\u7CBE\u9009\u58C1\u7EB8\uFF0828 \u5F20\u9AD8\u6E05\u6444\u5F71 + 24 \u6B3E\u5149\u5F71\u52A8\u6001\uFF09\uFF0C\u4E00\u952E\u5168\u5C40\u5207\u6362\u684C\u9762\u58C1\u7EB8\u3001\u4E0A\u4F20\u672C\u5730\u56FE\u7247\u3001\u8C03\u8282\u9996\u9875\u4E0E\u5BF9\u8BDD\u9875\u900F\u660E\u5EA6\u3002",
+    description: "\u6253\u5F00 Antigravity \u58C1\u7EB8\u5DE5\u574A\u4EA4\u4E92\u754C\u9762\uFF1A\u5185\u7F6E 80 \u5957\u52A8\u9759\u7CBE\u9009\u58C1\u7EB8\uFF0834 \u5F20\u9AD8\u6E05\u6444\u5F71 + 46 \u6B3E\u52A8\u6001\u4E0E\u4E92\u52A8\u5149\u5F71\uFF09\uFF0C\u4E00\u952E\u5168\u5C40\u5207\u6362\u684C\u9762\u58C1\u7EB8\u3001\u4E0A\u4F20\u672C\u5730\u56FE\u7247\u3001\u8C03\u8282\u9996\u9875/\u5BF9\u8BDD\u4E0E\u4FA7\u8FB9\u680F\u900F\u660E\u5EA6\uFF0C\u652F\u6301\u641C\u7D22\u3001\u6536\u85CF\u4E0E\u4FA7\u680F\u58C1\u7EB8\u878D\u5408\u3002",
     inputSchema: {
       initialTab: external_exports.enum(["gallery", "customize", "upload"]).optional(),
       mode: external_exports.enum(["dark", "light"]).optional()
@@ -39256,7 +39544,20 @@ server.registerTool(
       const abs = import_node_path3.default.resolve(filePath.trim().replace(/^["']|["']$/g, ""));
       if (!import_node_fs3.default.existsSync(abs) || !import_node_fs3.default.statSync(abs).isFile()) throw new Error(`\u627E\u4E0D\u5230\u6587\u4EF6\uFF1A${abs}`);
       const ext = import_node_path3.default.extname(abs).toLowerCase();
-      if (!ALLOWED_EXTENSIONS[ext]) throw new Error(`\u4E0D\u652F\u6301\u7684\u683C\u5F0F "${ext}"`);
+      if (ext === ".gif") {
+        let converted;
+        try {
+          converted = await convert(DATA_DIR, abs, true, false);
+        } catch {
+          throw new Error("Antigravity \u539F\u751F\u4E3B\u9898\u4E0D\u652F\u6301 .gif\uFF0C\u9700\u5B89\u88C5 FFmpeg \u81EA\u52A8\u8F6C\u4E3A\u52A8\u6001 WebP\uFF0C\u6216\u6539\u7528 .webp / .svg");
+        }
+        const asset2 = saveCustomAssetBytes(title && title.trim() || import_node_path3.default.basename(abs, ext), ".webp", converted);
+        return {
+          content: [{ type: "text", text: `\u5DF2\u5C06 GIF \u8F6C\u4E3A\u52A8\u6001 WebP \u5E76\u5BFC\u5165 ${asset2.title}` }],
+          structuredContent: { asset: asset2, library: loadLibrary() }
+        };
+      }
+      if (!ALLOWED_EXTENSIONS[ext]) throw new Error(`\u4E0D\u652F\u6301\u7684\u683C\u5F0F "${ext}"\uFF0C\u8BF7\u4F7F\u7528 .png / .jpg / .jpeg / .webp / .svg`);
       const buf = import_node_fs3.default.readFileSync(abs);
       const asset = saveCustomAssetBytes(title && title.trim() || import_node_path3.default.basename(abs, ext), ext, buf);
       return {
@@ -39341,6 +39642,34 @@ server.registerTool(
     }
   }
 );
+function extractAlphaSuffix(hex3) {
+  const c = (hex3 || "").trim();
+  return /^#[0-9a-fA-F]{8}$/.test(c) ? c.slice(7, 9).toLowerCase() : "";
+}
+function applyAlphaToHex(hex3, alphaHex) {
+  if (!hex3 || !alphaHex) return hex3;
+  const c = hex3.trim();
+  const rgb = c.length === 4 ? `#${c[1]}${c[1]}${c[2]}${c[2]}${c[3]}${c[3]}` : c.slice(0, 7);
+  if (!/^#[0-9a-fA-F]{6}$/.test(rgb)) return hex3;
+  return alphaHex === "ff" ? rgb : `${rgb}${alphaHex}`;
+}
+function preserveSurfaceTranslucency(target, prev) {
+  const sbA = extractAlphaSuffix(prev.sidebar);
+  if (sbA) {
+    target.sidebar = applyAlphaToHex(target.sidebar || target.background, sbA);
+    target.sidebarStrong = applyAlphaToHex(target.sidebarStrong || target.sidebar, sbA);
+    const sbRatio = parseInt(sbA, 16) / 255;
+    if (sbRatio < 0.75) {
+      const borderA = Math.round(sbRatio * 22).toString(16).padStart(2, "0");
+      target.border = applyAlphaToHex(target.border || "#94a3b822", borderA);
+    }
+  }
+  const cardA = extractAlphaSuffix(prev.card);
+  if (cardA) {
+    target.card = applyAlphaToHex(target.card || target.background, cardA);
+    target.cardStrong = applyAlphaToHex(target.cardStrong || target.card, cardA);
+  }
+}
 server.registerTool(
   "app_apply_preset",
   {
@@ -39366,14 +39695,20 @@ server.registerTool(
         if (!applyPalette) {
           darkBuilt.seeds = { ...meta3.darkTheme.seeds };
           lightBuilt.seeds = { ...meta3.lightTheme.seeds };
+        } else {
+          preserveSurfaceTranslucency(darkBuilt.seeds, meta3.darkTheme.seeds);
+          preserveSurfaceTranslucency(lightBuilt.seeds, meta3.lightTheme.seeds);
         }
         meta3.darkTheme = darkBuilt;
         meta3.lightTheme = lightBuilt;
       } else {
         const mode = targetMode || preset.mode;
         const built = buildThemeFromPreset(preset, meta3.themeLabel, mode);
+        const prevSeeds = mode === "dark" ? meta3.darkTheme.seeds : meta3.lightTheme.seeds;
         if (!applyPalette) {
-          built.seeds = { ...mode === "dark" ? meta3.darkTheme.seeds : meta3.lightTheme.seeds };
+          built.seeds = { ...prevSeeds };
+        } else {
+          preserveSurfaceTranslucency(built.seeds, prevSeeds);
         }
         if (mode === "dark") meta3.darkTheme = built;
         else meta3.lightTheme = built;
@@ -39416,25 +39751,118 @@ server.registerTool(
 );
 var orderFile = import_node_path3.default.join(DATA_DIR, "gallery-order.json");
 var prefsFile = import_node_path3.default.join(DATA_DIR, "preferences.json");
+var favFile = import_node_path3.default.join(DATA_DIR, "favorites.json");
 var selectedFile = import_node_path3.default.join(DATA_DIR, "live-selection.json");
+var sidebarCachePng = import_node_path3.default.join(DATA_DIR, "sidebar-wallpaper.png");
+var sidebarCacheMeta = import_node_path3.default.join(DATA_DIR, "sidebar-wallpaper.meta.json");
 var restoring = false;
+var sidebarRev = 1;
+function readStoredPrefs() {
+  return readJsonSafe(prefsFile) || {};
+}
+function readFavorites() {
+  const raw = readJsonSafe(favFile);
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter((x2) => typeof x2 === "string" && x2.length > 0 && x2.length <= 160))];
+}
+function getActiveWallpaperSrc(meta3) {
+  const m = meta3 || loadStudioMeta();
+  return m.darkTheme.wallpapers?.chat?.src || m.darkTheme.wallpapers?.home?.src || m.lightTheme.wallpapers?.chat?.src || m.lightTheme.wallpapers?.home?.src || "";
+}
+function syncSidebarOverlay(meta3) {
+  if (process.platform !== "win32") return;
+  const p = readStoredPrefs();
+  const enabled = Boolean(p.sidebarVeil);
+  const opacity = typeof p.sidebarOpacity === "number" ? Math.max(0, Math.min(60, Math.round(p.sidebarOpacity))) : 22;
+  const width = typeof p.sidebarWidth === "number" ? Math.max(160, Math.min(440, Math.round(p.sidebarWidth))) : 260;
+  const src = getActiveWallpaperSrc(meta3);
+  const resolved = src ? resolveContainedAssetPath(src) : null;
+  const imagePath = resolved && import_node_fs3.default.existsSync(resolved.absPath) ? resolved.absPath : "";
+  const cacheMeta = readJsonSafe(sidebarCacheMeta);
+  const fallbackPath = import_node_fs3.default.existsSync(sidebarCachePng) && (!cacheMeta?.src || cacheMeta.src === src) ? sidebarCachePng : "";
+  sidebarOverlay(PLUGIN_ROOT, DATA_DIR, {
+    enabled: enabled && opacity > 0 && Boolean(imagePath || fallbackPath),
+    opacity: opacity / 100,
+    width,
+    imagePath,
+    fallbackPath,
+    revision: ++sidebarRev
+  });
+}
 function preferences() {
-  const p = readJsonSafe(prefsFile);
+  const p = readStoredPrefs();
   const [alpha, reading] = import_node_fs3.default.existsSync(import_node_path3.default.join(DATA_DIR, "live-window")) ? import_node_fs3.default.readFileSync(import_node_path3.default.join(DATA_DIR, "live-window"), "utf8").split(",").map(Number) : [60, 18];
-  return { alpha, reading, filterOrder: normalizeOrder(readJsonSafe(orderFile)), linked: import_node_fs3.default.existsSync(import_node_path3.default.join(DATA_DIR, "live-window.ready")) && import_node_fs3.default.existsSync(import_node_path3.default.join(DATA_DIR, "live-window")), style: readJsonSafe(import_node_path3.default.join(DATA_DIR, "light-style.json")) || 0, autoCheck: p?.autoCheck !== false, homeLight: import_node_fs3.default.existsSync(import_node_path3.default.join(DATA_DIR, "home-light.enabled")), windows: process.platform === "win32" };
+  const sidebarOpacity = typeof p.sidebarOpacity === "number" ? Math.max(0, Math.min(60, Math.round(p.sidebarOpacity))) : 22;
+  const sidebarWidth = typeof p.sidebarWidth === "number" ? Math.max(160, Math.min(440, Math.round(p.sidebarWidth))) : 260;
+  const sidebarVeil = Boolean(p.sidebarVeil) && sidebarOpacity > 0;
+  return {
+    alpha,
+    reading,
+    filterOrder: normalizeOrder(readJsonSafe(orderFile)),
+    favorites: readFavorites(),
+    linked: import_node_fs3.default.existsSync(import_node_path3.default.join(DATA_DIR, "live-window.ready")) && import_node_fs3.default.existsSync(import_node_path3.default.join(DATA_DIR, "live-window")),
+    style: readJsonSafe(import_node_path3.default.join(DATA_DIR, "light-style.json")) || 0,
+    autoCheck: p.autoCheck !== false,
+    homeLight: import_node_fs3.default.existsSync(import_node_path3.default.join(DATA_DIR, "home-light.enabled")),
+    sidebarVeil,
+    sidebarOpacity,
+    sidebarWidth,
+    windows: process.platform === "win32"
+  };
 }
 var items = [];
 server.registerTool("app_studio_action", {
   title: "Wallpaper Studio controls",
-  inputSchema: { alpha: external_exports.number().int().min(5).max(90).optional(), reading: external_exports.number().int().min(5).max(50).optional(), order: external_exports.array(external_exports.string().max(24)).max(50).optional(), action: external_exports.enum(["sort", "status", "live", "stopLive", "liveOptions", "style", "engine", "preview", "import", "still", "clip", "pan", "nativePreview", "desktop", "check", "update", "home", "auto"]), id: external_exports.string().max(40).optional(), enabled: external_exports.boolean().optional() },
+  inputSchema: {
+    alpha: external_exports.number().int().min(5).max(90).optional(),
+    reading: external_exports.number().int().min(5).max(50).optional(),
+    order: external_exports.array(external_exports.string().max(24)).max(50).optional(),
+    action: external_exports.enum(["sort", "status", "live", "stopLive", "liveOptions", "style", "engine", "preview", "import", "still", "clip", "pan", "nativePreview", "desktop", "check", "update", "home", "auto", "favorite", "sidebar", "sidebarImage"]),
+    id: external_exports.string().max(160).optional(),
+    enabled: external_exports.boolean().optional(),
+    opacity: external_exports.number().min(0).max(60).optional(),
+    width: external_exports.number().int().min(160).max(440).optional(),
+    src: external_exports.string().max(200).optional(),
+    base64: external_exports.string().optional()
+  },
   _meta: { ui: { visibility: ["app"] } }
-}, async ({ action, id, enabled, alpha, reading, order }) => {
+}, async ({ action, id, enabled, alpha, reading, order, opacity, width, src, base64: base643 }) => {
   try {
     let result = {};
     if (action === "sort") {
       const filterOrder = normalizeOrder(order);
       writeJsonAtomic(orderFile, filterOrder);
       result = { filterOrder };
+    } else if (action === "favorite") {
+      if (!id) throw Error("\u7F3A\u5C11\u6536\u85CF\u76EE\u6807");
+      const cur = readFavorites();
+      const next = cur.includes(id) ? cur.filter((x2) => x2 !== id) : [id, ...cur];
+      writeJsonAtomic(favFile, next);
+      result = { favorites: next };
+    } else if (action === "sidebar") {
+      const cur = readStoredPrefs();
+      const next = {
+        ...cur,
+        ...enabled !== void 0 ? { sidebarVeil: !!enabled } : {},
+        ...opacity !== void 0 ? { sidebarOpacity: Math.max(0, Math.min(60, Math.round(opacity))) } : {},
+        ...width !== void 0 ? { sidebarWidth: Math.max(160, Math.min(440, Math.round(width))) } : {}
+      };
+      if (opacity !== void 0 && opacity === 0) next.sidebarVeil = false;
+      writeJsonAtomic(prefsFile, next);
+      syncSidebarOverlay();
+      result = preferences();
+    } else if (action === "sidebarImage") {
+      if (!base643 || !src) throw Error("\u7F3A\u5C11\u4FA7\u680F\u56FE\u50CF\u6570\u636E");
+      const buf = Buffer.from(base643, "base64");
+      if (buf.length < 16 || buf.length > MAX_RASTER_BYTES || !(buf[0] === 137 && buf[1] === 80 && buf[2] === 78 && buf[3] === 71)) {
+        throw Error("\u65E0\u6548\u7684 PNG \u7F13\u5B58\u6570\u636E");
+      }
+      const tmpPng = `${sidebarCachePng}.tmp-${process.pid}-${Date.now()}`;
+      import_node_fs3.default.writeFileSync(tmpPng, buf);
+      import_node_fs3.default.renameSync(tmpPng, sidebarCachePng);
+      writeJsonAtomic(sidebarCacheMeta, { src, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+      syncSidebarOverlay();
+      result = { synced: true };
     } else if (action === "status") result = preferences();
     else if (action === "stopLive") {
       import_node_fs3.default.rmSync(selectedFile, { force: true });
@@ -39453,7 +39881,7 @@ server.registerTool("app_studio_action", {
     } else if (action === "check") result = await latest();
     else if (action === "update") await upgrade(PLUGIN_ROOT, id || "");
     else if (action === "auto") {
-      writeJsonAtomic(prefsFile, { autoCheck: !!enabled });
+      writeJsonAtomic(prefsFile, { ...readStoredPrefs(), autoCheck: !!enabled });
       result = preferences();
     } else if (action === "home") {
       home(PLUGIN_ROOT, DATA_DIR, !!enabled);
@@ -39471,9 +39899,9 @@ server.registerTool("app_studio_action", {
         const st = import_node_fs3.default.lstatSync(item.preview);
         if (!st.isFile() || st.size > MAX_RASTER_BYTES) throw Error("\u5C01\u9762\u4E0D\u53EF\u7528");
         const bytes = import_node_fs3.default.readFileSync(item.preview);
-        if (action === "preview") result = { dataUri: "data:" + ALLOWED_EXTENSIONS[item.ext] + ";base64," + bytes.toString("base64") };
+        if (action === "preview") result = { dataUri: "data:" + (PREVIEW_EXTENSIONS[item.ext] || "image/png") + ";base64," + bytes.toString("base64") };
         else {
-          const transcode = action === "clip" || action === "still" || action === "pan";
+          const transcode = action === "clip" || action === "still" || action === "pan" || item.ext === ".gif";
           const media = transcode ? await convert(DATA_DIR, item.video || item.preview, action !== "still", action === "pan") : bytes;
           const asset = saveCustomAssetBytes(item.title, transcode ? ".webp" : item.ext, media);
           result = { asset, library: loadLibrary() };
@@ -39488,8 +39916,10 @@ server.registerTool("app_studio_action", {
 async function main() {
   ensureDirectories();
   import_node_fs3.default.rmSync(import_node_path3.default.join(DATA_DIR, "live-window.ready"), { force: true });
-  if (preferences().homeLight) home(PLUGIN_ROOT, DATA_DIR, true);
-  loadStudioMeta();
+  const prefs = preferences();
+  if (prefs.homeLight) home(PLUGIN_ROOT, DATA_DIR, true);
+  const meta3 = loadStudioMeta();
+  if (prefs.sidebarVeil) syncSidebarOverlay(meta3);
   loadLibrary();
   const transport = new StdioServerTransport();
   await server.connect(transport);

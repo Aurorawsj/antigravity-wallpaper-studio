@@ -1,6 +1,6 @@
 export const labels = {
   all: '全部', zen: '国风建筑', live: '互动', dark_tone: '深色壁纸', light_tone: '浅色壁纸',
-  static: '静态', animated: '动态', rich: '浓郁重彩', cosmos: '星空极光', nature: '山海自然', custom: '我的',
+  static: '静态', animated: '动态', rich: '浓郁重彩', cosmos: '星空极光', nature: '山海自然', favorites: '收藏', custom: '我的',
 };
 export type GalleryFilter = keyof typeof labels;
 export const defaults = Object.keys(labels) as GalleryFilter[];

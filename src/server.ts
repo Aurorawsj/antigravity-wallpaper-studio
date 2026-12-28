@@ -1,6 +1,7 @@
 import {normalizeOrder} from './filters';
-import {engine,openEngine,home,convert,live} from './engine';
+import {engine,openEngine,home,convert,live,sidebarOverlay} from './engine';
 import {latest,upgrade} from './update';
+import {version as STUDIO_VERSION} from '../package.json';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,18 +30,22 @@ import {
   isReservedLabel,
 } from './presets';
 
-const APP_URI = 'ui://wallpaper-studio/v1.4.1/studio.html';
+const APP_URI = `ui://wallpaper-studio/v${STUDIO_VERSION}/studio.html`;
 const APP_MIME_TYPE = 'text/html;profile=mcp-app';
 const MAX_RASTER_BYTES = 4 * 1024 * 1024;
 const MAX_SVG_BYTES = 512 * 1024;
 
 const ALLOWED_EXTENSIONS: Record<string, string> = {
-  '.gif': 'image/gif',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
+};
+
+const PREVIEW_EXTENSIONS: Record<string, string> = {
+  ...ALLOWED_EXTENSIONS,
+  '.gif': 'image/gif',
 };
 
 function parseCliArgs(argv: string[]): { pluginRoot: string; dataDir: string; appHtml?: string } {
@@ -223,7 +228,6 @@ function validateImageBytes(ext: string, buf: Buffer): { ok: boolean; error?: st
   if (buf.length === 0 || buf.length > MAX_RASTER_BYTES) {
     return { ok: false, error: `图片超过 4 MiB（当前 ${(buf.length / (1024 * 1024)).toFixed(2)} MiB），请直接拖入上传区自动压缩` };
   }
-  if (ext === '.gif') return {ok:/^GIF8[79]a/.test(buf.toString('ascii',0,6)),animated:true};
   if (ext === '.png') {
     if (!(buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47)) {
       return { ok: false, error: '无效的 PNG 文件' };
@@ -459,6 +463,7 @@ function saveStudioAndThemes(next: StudioMeta, changeMode = false): { meta: Stud
   writeJsonAtomic(STUDIO_META_FILE, meta);
   const notice = refreshDesktop(meta, changeMode);
   if (notice) warnings.push(notice);
+  syncSidebarOverlay(meta);
   return { meta, warnings, writtenFiles };
 }
 
@@ -587,7 +592,7 @@ function readAppHtml(): string {
 
 const server = new McpServer({
   name: 'wallpaper-studio',
-  version: '1.4.1',
+  version: STUDIO_VERSION,
 });
 
 server.registerResource(
@@ -615,7 +620,7 @@ server.registerTool(
   {
     title: '壁纸工坊',
     description:
-      '打开 Antigravity 壁纸工坊交互界面：内置 52 套动静精选壁纸（28 张高清摄影 + 24 款光影动态），一键全局切换桌面壁纸、上传本地图片、调节首页与对话页透明度。',
+      '打开 Antigravity 壁纸工坊交互界面：内置 80 套动静精选壁纸（34 张高清摄影 + 46 款动态与互动光影），一键全局切换桌面壁纸、上传本地图片、调节首页/对话与侧边栏透明度，支持搜索、收藏与侧栏壁纸融合。',
     inputSchema: {
       initialTab: z.enum(['gallery', 'customize', 'upload']).optional(),
       mode: z.enum(['dark', 'light']).optional(),
@@ -797,7 +802,20 @@ server.registerTool(
       const abs = path.resolve(filePath.trim().replace(/^["']|["']$/g, ''));
       if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error(`找不到文件：${abs}`);
       const ext = path.extname(abs).toLowerCase();
-      if (!ALLOWED_EXTENSIONS[ext]) throw new Error(`不支持的格式 "${ext}"`);
+      if (ext === '.gif') {
+        let converted: Buffer;
+        try {
+          converted = await convert(DATA_DIR, abs, true, false);
+        } catch {
+          throw new Error('Antigravity 原生主题不支持 .gif，需安装 FFmpeg 自动转为动态 WebP，或改用 .webp / .svg');
+        }
+        const asset = saveCustomAssetBytes((title && title.trim()) || path.basename(abs, ext), '.webp', converted);
+        return {
+          content: [{ type: 'text', text: `已将 GIF 转为动态 WebP 并导入 ${asset.title}` }],
+          structuredContent: { asset, library: loadLibrary() },
+        };
+      }
+      if (!ALLOWED_EXTENSIONS[ext]) throw new Error(`不支持的格式 "${ext}"，请使用 .png / .jpg / .jpeg / .webp / .svg`);
       const buf = fs.readFileSync(abs);
       const asset = saveCustomAssetBytes((title && title.trim()) || path.basename(abs, ext), ext, buf);
       return {
@@ -889,6 +907,37 @@ server.registerTool(
   },
 );
 
+function extractAlphaSuffix(hex: string | undefined): string {
+  const c = (hex || '').trim();
+  return /^#[0-9a-fA-F]{8}$/.test(c) ? c.slice(7, 9).toLowerCase() : '';
+}
+
+function applyAlphaToHex(hex: string | undefined, alphaHex: string): string | undefined {
+  if (!hex || !alphaHex) return hex;
+  const c = hex.trim();
+  const rgb = c.length === 4 ? `#${c[1]}${c[1]}${c[2]}${c[2]}${c[3]}${c[3]}` : c.slice(0, 7);
+  if (!/^#[0-9a-fA-F]{6}$/.test(rgb)) return hex;
+  return alphaHex === 'ff' ? rgb : `${rgb}${alphaHex}`;
+}
+
+function preserveSurfaceTranslucency(target: ThemeSeeds, prev: ThemeSeeds): void {
+  const sbA = extractAlphaSuffix(prev.sidebar);
+  if (sbA) {
+    target.sidebar = applyAlphaToHex(target.sidebar || target.background, sbA);
+    target.sidebarStrong = applyAlphaToHex(target.sidebarStrong || target.sidebar, sbA);
+    const sbRatio = parseInt(sbA, 16) / 255;
+    if (sbRatio < 0.75) {
+      const borderA = Math.round(sbRatio * 0x16).toString(16).padStart(2, '0');
+      target.border = applyAlphaToHex(target.border || '#94a3b822', borderA);
+    }
+  }
+  const cardA = extractAlphaSuffix(prev.card);
+  if (cardA) {
+    target.card = applyAlphaToHex(target.card || target.background, cardA);
+    target.cardStrong = applyAlphaToHex(target.cardStrong || target.card, cardA);
+  }
+}
+
 server.registerTool(
   'app_apply_preset',
   {
@@ -916,14 +965,20 @@ server.registerTool(
         if (!applyPalette) {
           darkBuilt.seeds = { ...meta.darkTheme.seeds };
           lightBuilt.seeds = { ...meta.lightTheme.seeds };
+        } else {
+          preserveSurfaceTranslucency(darkBuilt.seeds, meta.darkTheme.seeds);
+          preserveSurfaceTranslucency(lightBuilt.seeds, meta.lightTheme.seeds);
         }
         meta.darkTheme = darkBuilt;
         meta.lightTheme = lightBuilt;
       } else {
         const mode: ThemeMode = targetMode || preset.mode;
         const built = buildThemeFromPreset(preset, meta.themeLabel, mode);
+        const prevSeeds = mode === 'dark' ? meta.darkTheme.seeds : meta.lightTheme.seeds;
         if (!applyPalette) {
-          built.seeds = { ...(mode === 'dark' ? meta.darkTheme.seeds : meta.lightTheme.seeds) };
+          built.seeds = { ...prevSeeds };
+        } else {
+          preserveSurfaceTranslucency(built.seeds, prevSeeds);
         }
         if (mode === 'dark') meta.darkTheme = built;
         else meta.lightTheme = built;
@@ -969,25 +1024,129 @@ server.registerTool(
 
 const orderFile=path.join(DATA_DIR,'gallery-order.json');
 const prefsFile=path.join(DATA_DIR,'preferences.json');
+const favFile=path.join(DATA_DIR,'favorites.json');
 const selectedFile=path.join(DATA_DIR,'live-selection.json');
+const sidebarCachePng=path.join(DATA_DIR,'sidebar-wallpaper.png');
+const sidebarCacheMeta=path.join(DATA_DIR,'sidebar-wallpaper.meta.json');
 let restoring=false;
+let sidebarRev=1;
+
+interface StoredPrefs {
+  autoCheck?: boolean;
+  sidebarVeil?: boolean;
+  sidebarOpacity?: number;
+  sidebarWidth?: number;
+}
+
+function readStoredPrefs(): StoredPrefs {
+  return readJsonSafe<StoredPrefs>(prefsFile) || {};
+}
+
+function readFavorites(): string[] {
+  const raw = readJsonSafe<unknown>(favFile);
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 160))];
+}
+
+function getActiveWallpaperSrc(meta?: StudioMeta): string {
+  const m = meta || loadStudioMeta();
+  return m.darkTheme.wallpapers?.chat?.src || m.darkTheme.wallpapers?.home?.src || m.lightTheme.wallpapers?.chat?.src || m.lightTheme.wallpapers?.home?.src || '';
+}
+
+function syncSidebarOverlay(meta?: StudioMeta): void {
+  if (process.platform !== 'win32') return;
+  const p = readStoredPrefs();
+  const enabled = Boolean(p.sidebarVeil);
+  const opacity = typeof p.sidebarOpacity === 'number' ? Math.max(0, Math.min(60, Math.round(p.sidebarOpacity))) : 22;
+  const width = typeof p.sidebarWidth === 'number' ? Math.max(160, Math.min(440, Math.round(p.sidebarWidth))) : 260;
+  const src = getActiveWallpaperSrc(meta);
+  const resolved = src ? resolveContainedAssetPath(src) : null;
+  const imagePath = resolved && fs.existsSync(resolved.absPath) ? resolved.absPath : '';
+  const cacheMeta = readJsonSafe<{ src?: string }>(sidebarCacheMeta);
+  const fallbackPath = fs.existsSync(sidebarCachePng) && (!cacheMeta?.src || cacheMeta.src === src) ? sidebarCachePng : '';
+  sidebarOverlay(PLUGIN_ROOT, DATA_DIR, {
+    enabled: enabled && opacity > 0 && Boolean(imagePath || fallbackPath),
+    opacity: opacity / 100,
+    width,
+    imagePath,
+    fallbackPath,
+    revision: ++sidebarRev,
+  });
+}
+
 function preferences(){
- const p=readJsonSafe<{autoCheck?:boolean}>(prefsFile);
+ const p=readStoredPrefs();
  const [alpha,reading]=fs.existsSync(path.join(DATA_DIR,'live-window'))?fs.readFileSync(path.join(DATA_DIR,'live-window'),'utf8').split(',').map(Number):[60,18];
- return {alpha,reading,filterOrder:normalizeOrder(readJsonSafe<unknown>(orderFile)),linked:fs.existsSync(path.join(DATA_DIR,'live-window.ready'))&&fs.existsSync(path.join(DATA_DIR,'live-window')),style:readJsonSafe<number>(path.join(DATA_DIR,'light-style.json'))||0,autoCheck:p?.autoCheck!==false,homeLight:fs.existsSync(path.join(DATA_DIR,'home-light.enabled')),windows:process.platform==='win32'};
+ const sidebarOpacity = typeof p.sidebarOpacity === 'number' ? Math.max(0, Math.min(60, Math.round(p.sidebarOpacity))) : 22;
+ const sidebarWidth = typeof p.sidebarWidth === 'number' ? Math.max(160, Math.min(440, Math.round(p.sidebarWidth))) : 260;
+ const sidebarVeil = Boolean(p.sidebarVeil) && sidebarOpacity > 0;
+ return {
+   alpha, reading,
+   filterOrder: normalizeOrder(readJsonSafe<unknown>(orderFile)),
+   favorites: readFavorites(),
+   linked: fs.existsSync(path.join(DATA_DIR,'live-window.ready')) && fs.existsSync(path.join(DATA_DIR,'live-window')),
+   style: readJsonSafe<number>(path.join(DATA_DIR,'light-style.json')) || 0,
+   autoCheck: p.autoCheck !== false,
+   homeLight: fs.existsSync(path.join(DATA_DIR,'home-light.enabled')),
+   sidebarVeil,
+   sidebarOpacity,
+   sidebarWidth,
+   windows: process.platform === 'win32',
+ };
 }
 let items:ReturnType<typeof engine>=[];
 server.registerTool('app_studio_action',{
  title:'Wallpaper Studio controls',
- inputSchema:{alpha:z.number().int().min(5).max(90).optional(),reading:z.number().int().min(5).max(50).optional(),order:z.array(z.string().max(24)).max(50).optional(),action:z.enum(['sort','status','live','stopLive','liveOptions','style','engine','preview','import','still','clip','pan','nativePreview','desktop','check','update','home','auto']),id:z.string().max(40).optional(),enabled:z.boolean().optional()},
+ inputSchema:{
+   alpha:z.number().int().min(5).max(90).optional(),
+   reading:z.number().int().min(5).max(50).optional(),
+   order:z.array(z.string().max(24)).max(50).optional(),
+   action:z.enum(['sort','status','live','stopLive','liveOptions','style','engine','preview','import','still','clip','pan','nativePreview','desktop','check','update','home','auto','favorite','sidebar','sidebarImage']),
+   id:z.string().max(160).optional(),
+   enabled:z.boolean().optional(),
+   opacity:z.number().min(0).max(60).optional(),
+   width:z.number().int().min(160).max(440).optional(),
+   src:z.string().max(200).optional(),
+   base64:z.string().optional(),
+ },
  _meta:{ui:{visibility:['app']}}
-},async ({action,id,enabled,alpha,reading,order})=>{
+},async ({action,id,enabled,alpha,reading,order,opacity,width,src,base64})=>{
  try{
   let result:Record<string,unknown>={};
   if(action==='sort'){
     const filterOrder=normalizeOrder(order);
     writeJsonAtomic(orderFile,filterOrder);
     result={filterOrder};
+  } else if(action==='favorite'){
+    if(!id)throw Error('缺少收藏目标');
+    const cur=readFavorites();
+    const next=cur.includes(id)?cur.filter(x=>x!==id):[id,...cur];
+    writeJsonAtomic(favFile,next);
+    result={favorites:next};
+  } else if(action==='sidebar'){
+    const cur=readStoredPrefs();
+    const next:StoredPrefs={
+      ...cur,
+      ...(enabled!==undefined?{sidebarVeil:!!enabled}:{}),
+      ...(opacity!==undefined?{sidebarOpacity:Math.max(0,Math.min(60,Math.round(opacity)))}:{}),
+      ...(width!==undefined?{sidebarWidth:Math.max(160,Math.min(440,Math.round(width)))}:{}),
+    };
+    if(opacity!==undefined && opacity===0)next.sidebarVeil=false;
+    writeJsonAtomic(prefsFile,next);
+    syncSidebarOverlay();
+    result=preferences();
+  } else if(action==='sidebarImage'){
+    if(!base64||!src)throw Error('缺少侧栏图像数据');
+    const buf=Buffer.from(base64,'base64');
+    if(buf.length<16||buf.length>MAX_RASTER_BYTES||!(buf[0]===0x89&&buf[1]===0x50&&buf[2]===0x4e&&buf[3]===0x47)){
+      throw Error('无效的 PNG 缓存数据');
+    }
+    const tmpPng=`${sidebarCachePng}.tmp-${process.pid}-${Date.now()}`;
+    fs.writeFileSync(tmpPng,buf);
+    fs.renameSync(tmpPng,sidebarCachePng);
+    writeJsonAtomic(sidebarCacheMeta,{src,updatedAt:new Date().toISOString()});
+    syncSidebarOverlay();
+    result={synced:true};
   } else if(action==='status')result=preferences();
   else if(action==='stopLive'){fs.rmSync(selectedFile,{force:true});await live(PLUGIN_ROOT,DATA_DIR);result={linked:false}}
   else if(action==='liveOptions'){
@@ -1002,7 +1161,7 @@ server.registerTool('app_studio_action',{
     result={items:items.map(({id,title,type,label,ext,video})=>({id,title,type,label,ext,video:!!video}))};
   }else if(action==='check')result=await latest();
   else if(action==='update')await upgrade(PLUGIN_ROOT,id||'');
-  else if(action==='auto'){writeJsonAtomic(prefsFile,{autoCheck:!!enabled});result=preferences()}
+  else if(action==='auto'){writeJsonAtomic(prefsFile,{...readStoredPrefs(),autoCheck:!!enabled});result=preferences()}
   else if(action==='home'){home(PLUGIN_ROOT,DATA_DIR,!!enabled);result=preferences()}
   else {
     const item=items.find(x=>x.id===id);
@@ -1016,9 +1175,9 @@ server.registerTool('app_studio_action',{
       const st=fs.lstatSync(item.preview);
       if(!st.isFile()||st.size>MAX_RASTER_BYTES)throw Error('封面不可用');
       const bytes=fs.readFileSync(item.preview);
-      if(action==='preview')result={dataUri:'data:'+ALLOWED_EXTENSIONS[item.ext]+';base64,'+bytes.toString('base64')};
+      if(action==='preview')result={dataUri:'data:'+(PREVIEW_EXTENSIONS[item.ext]||'image/png')+';base64,'+bytes.toString('base64')};
       else {
-        const transcode=action==='clip'||action==='still'||action==='pan';
+        const transcode=action==='clip'||action==='still'||action==='pan'||item.ext==='.gif';
         const media=transcode ? await convert(DATA_DIR,item.video||item.preview,action!=='still',action==='pan') : bytes;
         const asset=saveCustomAssetBytes(item.title,transcode?'.webp':item.ext,media);
         result={asset,library:loadLibrary()};
@@ -1032,8 +1191,10 @@ server.registerTool('app_studio_action',{
 async function main() {
   ensureDirectories();
   fs.rmSync(path.join(DATA_DIR,'live-window.ready'),{force:true});
-  if(preferences().homeLight)home(PLUGIN_ROOT,DATA_DIR,true);
-  loadStudioMeta();
+  const prefs = preferences();
+  if(prefs.homeLight)home(PLUGIN_ROOT,DATA_DIR,true);
+  const meta = loadStudioMeta();
+  if(prefs.sidebarVeil)syncSidebarOverlay(meta);
   loadLibrary();
   const transport = new StdioServerTransport();
   await server.connect(transport);

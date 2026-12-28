@@ -1,8 +1,8 @@
 {
   "name": "wallpaper-studio",
   "displayName": "Wallpaper Studio · 壁纸工坊",
-  "version": "1.4.1",
-  "description": "Minimalist interactive wallpaper & theme studio for Antigravity Desktop — 80 curated static & animated wallpapers across diverse styles, one-click global apply, live opacity sliders, and custom image upload.",
+  "version": "1.5.0",
+  "description": "Minimalist interactive wallpaper & theme studio for Antigravity Desktop — 80 curated static & animated wallpapers, translucent sidebar & card blending, Windows sidebar wallpaper veil, search & favorites, and custom upload.",
   "logo": "assets/logo.svg",
   "author": {
     "name": "Aurorawsj",

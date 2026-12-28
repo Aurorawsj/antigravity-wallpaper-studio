@@ -68,7 +68,9 @@ export function bindMotion(root: HTMLElement) {
       if(w!==bounds.width || h!==bounds.height){
         w=bounds.width;h=bounds.height;
         const dpr=Math.min(2,devicePixelRatio);
-        canvas.width=w*dpr;canvas.height=h*dpr;ctx.scale(dpr,dpr);
+        canvas.width=Math.max(1,Math.round(w*dpr));
+        canvas.height=Math.max(1,Math.round(h*dpr));
+        ctx.setTransform(dpr,0,0,dpr,0,0);
       }
       x=e.clientX-bounds.left;y=e.clientY-bounds.top;
       if(!inside){px=x;py=y;inside=true;}
