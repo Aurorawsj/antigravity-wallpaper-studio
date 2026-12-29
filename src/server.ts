@@ -1,6 +1,15 @@
 import {normalizeOrder} from './filters';
 import {engine,openEngine,home,convert,live,sidebarOverlay} from './engine';
 import {latest,upgrade} from './update';
+import {
+  fetchBingFeed,
+  getBingThumbDataUri,
+  downloadBingWallpaper,
+  downloadRemoteImage,
+  scanLocalFolder,
+  type BingItem,
+  type LocalFolderItem,
+} from './discover';
 import {version as STUDIO_VERSION} from '../package.json';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -536,7 +545,7 @@ function loadLibrary(): LibraryAsset[] {
   for (const dirent of files) {
     if (!dirent.isFile()) continue;
     const name = dirent.name;
-    if (name === 'logo.svg' || name.startsWith('preset-')) continue;
+    if (name === 'logo.svg' || name.startsWith('preset-') || name.startsWith('wp-chatblur-')) continue;
     const ext = path.extname(name).toLowerCase();
     if (!ALLOWED_EXTENSIONS[ext]) continue;
     const relSrc = `assets/${name}`;
@@ -655,9 +664,9 @@ server.registerTool(
   {
     title: '壁纸工坊',
     description:
-      '打开 Antigravity 壁纸工坊 v2.0 交互界面：内置 80 套动静与互动壁纸 + 无限创意动态壁纸生成器 + 照片柔焦滤镜工坊 + 侧栏毛玻璃透显 + 昼夜节律与定时轮播 + 一键氛围配方。',
+      '打开 Antigravity 壁纸工坊交互界面：80 款精选动静与互动壁纸 + 必应全球每日 4K 大片 + 一键对话柔焦版 + 侧栏毛玻璃透显 + 焦点构图裁剪 + 本地文件夹/剪贴板直贴。',
     inputSchema: {
-      initialTab: z.enum(['gallery', 'create', 'customize', 'upload']).optional(),
+      initialTab: z.enum(['gallery', 'discover', 'customize', 'upload']).optional(),
       mode: z.enum(['dark', 'light']).optional(),
     },
     _meta: {
@@ -1095,6 +1104,9 @@ interface StoredPrefs {
   sidebarWidth?: number;
   sidebarBlur?: number;
   sidebarMode?: 'always' | 'home';
+  bingDaily?: boolean;
+  bingLastDate?: string;
+  localFolder?: string;
   shuffle?: Partial<ShuffleConfig>;
   circadian?: Partial<CircadianConfig>;
 }
@@ -1209,6 +1221,30 @@ function pickAndApplyShuffle(poolOverride?: ShuffleConfig['pool']): { title: str
 function tickAutomation(forceCircadian = false): void {
   try {
     const prefs = readStoredPrefs();
+    if (prefs.bingDaily) {
+      const today = new Date().toISOString().slice(0, 10);
+      if (prefs.bingLastDate !== today) {
+        void (async () => {
+          try {
+            const list = await fetchBingFeed(DATA_DIR, false);
+            const first = list[0];
+            if (!first || first.date === prefs.bingLastDate) return;
+            const dl = await downloadBingWallpaper(first);
+            const asset = saveCustomAssetBytes(`必应·${first.title}`, dl.ext, dl.buf);
+            const meta = loadStudioMeta();
+            const homeOp = meta.darkTheme.wallpapers?.home?.opacity ?? 0.94;
+            const chatOp = meta.darkTheme.wallpapers?.chat?.opacity ?? 0.18;
+            meta.darkTheme.wallpapers = { ...meta.darkTheme.wallpapers, home: { src: asset.src, rendering: 'auto', opacity: homeOp }, chat: { src: asset.src, rendering: 'auto', opacity: chatOp } };
+            if (!meta.syncGlobal) {
+              meta.lightTheme.wallpapers = { ...meta.lightTheme.wallpapers, home: { src: asset.src, rendering: 'auto', opacity: homeOp }, chat: { src: asset.src, rendering: 'auto', opacity: chatOp } };
+            }
+            saveStudioAndThemes(meta, false, true);
+            writeJsonAtomic(prefsFile, { ...readStoredPrefs(), bingLastDate: today });
+          } catch {}
+        })();
+        return;
+      }
+    }
     const circ = getCircadianConfig(prefs);
     if (circ.enabled) {
       const hour = new Date().getHours();
@@ -1289,6 +1325,8 @@ function preferences(){
    sidebarWidth,
    sidebarBlur,
    sidebarMode,
+   bingDaily: Boolean(p.bingDaily),
+   localFolder: typeof p.localFolder === 'string' ? p.localFolder : '',
    shuffle: getShuffleConfig(p),
    circadian: getCircadianConfig(p),
    canUndo: undoStack.length > 0,
@@ -1296,6 +1334,8 @@ function preferences(){
  };
 }
 let items:ReturnType<typeof engine>=[];
+let bingItems:BingItem[]=[];
+let folderItems:LocalFolderItem[]=[];
 server.registerTool('app_studio_action',{
  title:'Wallpaper Studio controls',
  inputSchema:{
@@ -1305,14 +1345,18 @@ server.registerTool('app_studio_action',{
    action:z.enum([
      'sort','status','live','stopLive','liveOptions','style','engine','preview','import','still','clip','pan','nativePreview','desktop','check','update','home','auto',
      'favorite','sidebar','sidebarImage','shuffle','shuffleNow','circadian','undo','renameAsset','exportSnapshot','importSnapshot',
+     'bingFeed','bingThumb','bingApply','bingDaily','importUrl','scanFolder','folderThumb','folderImport','saveChatBlur','clearChatBlur',
    ]),
    id:z.string().max(160).optional(),
    enabled:z.boolean().optional(),
+   force:z.boolean().optional(),
    opacity:z.number().min(0).max(60).optional(),
    width:z.number().int().min(160).max(440).optional(),
    blur:z.number().int().min(0).max(28).optional(),
    mode:z.enum(['always','home']).optional(),
    src:z.string().max(200).optional(),
+   url:z.string().max(2048).optional(),
+   folderPath:z.string().max(500).optional(),
    title:z.string().max(80).optional(),
    base64:z.string().optional(),
    intervalMinutes:z.number().int().optional(),
@@ -1324,13 +1368,90 @@ server.registerTool('app_studio_action',{
    snapshot:z.string().max(120000).optional(),
  },
  _meta:{ui:{visibility:['app']}}
-},async ({action,id,enabled,alpha,reading,order,opacity,width,blur,mode,src,title,base64,intervalMinutes,pool,dayPresetId,nightPresetId,dayStartHour,nightStartHour,snapshot})=>{
+},async ({action,id,enabled,force,alpha,reading,order,opacity,width,blur,mode,src,url,folderPath,title,base64,intervalMinutes,pool,dayPresetId,nightPresetId,dayStartHour,nightStartHour,snapshot})=>{
  try{
   let result:Record<string,unknown>={};
   if(action==='sort'){
     const filterOrder=normalizeOrder(order);
     writeJsonAtomic(orderFile,filterOrder);
     result={filterOrder};
+  } else if(action==='bingFeed'){
+    bingItems=await fetchBingFeed(DATA_DIR,Boolean(force));
+    result={items:bingItems.map(({id,date,title,story})=>({id,date,title,story}))};
+  } else if(action==='bingThumb'){
+    if(!bingItems.length)bingItems=await fetchBingFeed(DATA_DIR,false);
+    const it=bingItems.find(x=>x.id===id);
+    if(!it)throw Error('未找到必应美图条目');
+    result={dataUri:await getBingThumbDataUri(DATA_DIR,it)};
+  } else if(action==='bingApply'){
+    if(!bingItems.length)bingItems=await fetchBingFeed(DATA_DIR,false);
+    const it=bingItems.find(x=>x.id===id);
+    if(!it)throw Error('未找到必应美图条目');
+    const dl=await downloadBingWallpaper(it);
+    const asset=saveCustomAssetBytes(`必应·${it.title}`,dl.ext,dl.buf);
+    result={asset,library:loadLibrary()};
+  } else if(action==='bingDaily'){
+    const cur=readStoredPrefs();
+    writeJsonAtomic(prefsFile,{...cur,bingDaily:!!enabled});
+    result=preferences();
+  } else if(action==='importUrl'){
+    if(!url?.trim())throw Error('请输入有效的 HTTPS 图片链接');
+    const dl=await downloadRemoteImage(url.trim());
+    const asset=saveCustomAssetBytes(title?.trim()||dl.title,dl.ext,dl.buf);
+    result={asset,library:loadLibrary()};
+  } else if(action==='scanFolder'){
+    const targetDir=(folderPath||readStoredPrefs().localFolder||'').trim();
+    if(!targetDir)throw Error('请输入本地壁纸文件夹路径');
+    folderItems=scanLocalFolder(targetDir);
+    writeJsonAtomic(prefsFile,{...readStoredPrefs(),localFolder:path.resolve(targetDir.replace(/^["']|["']$/g,''))});
+    result={folder:path.resolve(targetDir.replace(/^["']|["']$/g,'')),items:folderItems.map(({id,title,ext,sizeBytes})=>({id,title,ext,sizeBytes}))};
+  } else if(action==='folderThumb'){
+    const it=folderItems.find(x=>x.id===id);
+    if(!it||!fs.existsSync(it.filePath))throw Error('请重新扫描文件夹');
+    const bytes=fs.readFileSync(it.filePath);
+    result={dataUri:`data:${ALLOWED_EXTENSIONS[it.ext]||'image/jpeg'};base64,${bytes.toString('base64')}`};
+  } else if(action==='folderImport'){
+    const it=folderItems.find(x=>x.id===id);
+    if(!it||!fs.existsSync(it.filePath))throw Error('请重新扫描文件夹');
+    const bytes=fs.readFileSync(it.filePath);
+    const asset=saveCustomAssetBytes(it.title,it.ext,bytes);
+    result={asset,library:loadLibrary()};
+  } else if(action==='saveChatBlur'){
+    if(!base64)throw Error('缺少柔焦图像数据');
+    const buf=Buffer.from(base64,'base64');
+    const val=validateImageBytes('.webp',buf);
+    if(!val.ok)throw Error(val.error||'无效的柔焦图');
+    // Remove stale chatblur companions first
+    for(const f of fs.readdirSync(ASSETS_DIR)){
+      if(f.startsWith('wp-chatblur-'))fs.rmSync(path.join(ASSETS_DIR,f),{force:true});
+    }
+    const filename=`wp-chatblur-${Date.now()}.webp`;
+    fs.writeFileSync(path.join(ASSETS_DIR,filename),buf);
+    const relSrc=`assets/${filename}`;
+    const meta=loadStudioMeta();
+    const chatOp=meta.darkTheme.wallpapers?.chat?.opacity??0.22;
+    meta.darkTheme={...meta.darkTheme,wallpapers:{...meta.darkTheme.wallpapers,chat:{src:relSrc,rendering:'auto',opacity:chatOp}}};
+    if(!meta.syncGlobal){
+      const lOp=meta.lightTheme.wallpapers?.chat?.opacity??0.22;
+      meta.lightTheme={...meta.lightTheme,wallpapers:{...meta.lightTheme.wallpapers,chat:{src:relSrc,rendering:'auto',opacity:lOp}}};
+    }
+    const saved=saveStudioAndThemes(meta,false);
+    result={...getFullStatePayload(),warnings:saved.warnings};
+  } else if(action==='clearChatBlur'){
+    const meta=loadStudioMeta();
+    const hSrc=meta.darkTheme.wallpapers?.home?.src;
+    if(hSrc && meta.darkTheme.wallpapers?.chat){
+      meta.darkTheme={...meta.darkTheme,wallpapers:{...meta.darkTheme.wallpapers,chat:{...meta.darkTheme.wallpapers.chat,src:hSrc}}};
+    }
+    const lhSrc=meta.lightTheme.wallpapers?.home?.src;
+    if(!meta.syncGlobal && lhSrc && meta.lightTheme.wallpapers?.chat){
+      meta.lightTheme={...meta.lightTheme,wallpapers:{...meta.lightTheme.wallpapers,chat:{...meta.lightTheme.wallpapers.chat,src:lhSrc}}};
+    }
+    const saved=saveStudioAndThemes(meta,false);
+    for(const f of fs.readdirSync(ASSETS_DIR)){
+      if(f.startsWith('wp-chatblur-'))fs.rmSync(path.join(ASSETS_DIR,f),{force:true});
+    }
+    result={...getFullStatePayload(),warnings:saved.warnings};
   } else if(action==='favorite'){
     if(!id)throw Error('缺少收藏目标');
     const cur=readFavorites();

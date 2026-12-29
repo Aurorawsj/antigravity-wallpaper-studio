@@ -3289,8 +3289,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path4) {
-      let input2 = path4;
+    function removeDotSegments(path5) {
+      let input2 = path5;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3364,11 +3364,11 @@ var require_utils = __commonJS({
       }
       return output2.join("");
     }
-    function removeDotSegmentsRelative(path4) {
-      if (path4 === "" || path4[0] === "/") {
-        return removeDotSegments(path4);
+    function removeDotSegmentsRelative(path5) {
+      if (path5 === "" || path5[0] === "/") {
+        return removeDotSegments(path5);
       }
-      const segments = path4.split("/");
+      const segments = path5.split("/");
       const last = segments.length - 1;
       const output2 = [];
       let trailingDirectory = false;
@@ -3731,8 +3731,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path4 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path4 && path4 !== "/" ? path4 : void 0;
+        const path5 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path5 && path5 !== "/" ? path5 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -7296,12 +7296,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs4, exportName) {
+    function addFormats(ajv, list, fs5, exportName) {
       var _a4;
       var _b2;
       (_a4 = (_b2 = ajv.opts.code).formats) !== null && _a4 !== void 0 ? _a4 : _b2.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs4[f]);
+        ajv.addFormat(f, fs5[f]);
     }
     module2.exports = exports2 = formatsPlugin;
     Object.defineProperty(exports2, "__esModule", { value: true });
@@ -8262,7 +8262,7 @@ function unzipSync(data, opts) {
 }
 
 // package.json
-var version = "2.0.0";
+var version = "2.1.0";
 
 // src/update.ts
 var repo = "https://github.com/Aurorawsj/antigravity-wallpaper-studio";
@@ -8343,11 +8343,189 @@ async function upgrade(root, v) {
   }
 }
 
-// src/server.ts
+// src/discover.ts
 var import_node_fs3 = __toESM(require("node:fs"));
-var import_node_os = __toESM(require("node:os"));
 var import_node_path3 = __toESM(require("node:path"));
 var import_node_crypto3 = __toESM(require("node:crypto"));
+var import_promises = __toESM(require("node:dns/promises"));
+var import_node_net = __toESM(require("node:net"));
+var MAX_BYTES = 4 * 1024 * 1024;
+var BING_HOST = "https://www.bing.com";
+function isPrivateIp(ip) {
+  if (import_node_net.default.isIPv4(ip)) {
+    const [a, b] = ip.split(".").map(Number);
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    return false;
+  }
+  const lower = ip.toLowerCase();
+  return lower === "::1" || lower === "::" || lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80") || lower.startsWith("::ffff:127.") || lower.startsWith("::ffff:10.") || lower.startsWith("::ffff:192.168.");
+}
+async function assertPublicHttpsUrl(raw) {
+  let u;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    throw new Error("\u56FE\u7247\u94FE\u63A5\u683C\u5F0F\u65E0\u6548");
+  }
+  if (u.protocol !== "https:") throw new Error("\u4EC5\u652F\u6301 HTTPS \u56FE\u7247\u94FE\u63A5");
+  if (!u.hostname || u.hostname === "localhost" || u.hostname.endsWith(".local")) {
+    throw new Error("\u4E0D\u5141\u8BB8\u8BBF\u95EE\u672C\u673A\u6216\u5185\u7F51\u5730\u5740");
+  }
+  if (import_node_net.default.isIP(u.hostname)) {
+    if (isPrivateIp(u.hostname)) throw new Error("\u4E0D\u5141\u8BB8\u8BBF\u95EE\u5185\u7F51\u5730\u5740");
+  } else {
+    const resolved = await import_promises.default.lookup(u.hostname, { all: true });
+    if (!resolved.length || resolved.some((r) => isPrivateIp(r.address))) {
+      throw new Error("\u76EE\u6807\u57DF\u540D\u89E3\u6790\u4E3A\u53D7\u9650\u5185\u7F51\u5730\u5740");
+    }
+  }
+  return u;
+}
+async function fetchBytesLimited(url2, maxBytes, timeoutMs = 15e3) {
+  const res = await fetch(url2, {
+    signal: AbortSignal.timeout(timeoutMs),
+    headers: { "User-Agent": "Wallpaper-Studio/2.1" }
+  });
+  if (!res.ok || !res.body) throw new Error(`\u4E0B\u8F7D\u5931\u8D25 (HTTP ${res.status})`);
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of res.body) {
+    const b = Buffer.from(chunk);
+    total += b.length;
+    if (total > maxBytes) throw new Error(`\u56FE\u7247\u8D85\u51FA\u5927\u5C0F\u9650\u5236 (${(maxBytes / 1024 / 1024).toFixed(0)} MiB)`);
+    chunks.push(b);
+  }
+  return { buf: Buffer.concat(chunks), contentType: (res.headers.get("content-type") || "").toLowerCase() };
+}
+async function fetchBingFeed(dataDir, forceRefresh = false) {
+  const cacheFile = import_node_path3.default.join(dataDir, "bing-feed.json");
+  if (!forceRefresh && import_node_fs3.default.existsSync(cacheFile)) {
+    try {
+      const cached2 = JSON.parse(import_node_fs3.default.readFileSync(cacheFile, "utf8"));
+      if (Date.now() - cached2.fetchedAt < 3 * 60 * 60 * 1e3 && Array.isArray(cached2.items) && cached2.items.length > 0) {
+        return cached2.items;
+      }
+    } catch {
+    }
+  }
+  const urls = [
+    `${BING_HOST}/HPImageArchive.aspx?format=js&idx=0&n=8&uhd=1&mkt=zh-CN`,
+    `${BING_HOST}/HPImageArchive.aspx?format=js&idx=7&n=8&uhd=1&mkt=zh-CN`
+  ];
+  const responses = await Promise.all(
+    urls.map(async (u) => {
+      const r = await fetch(u, { signal: AbortSignal.timeout(1e4), headers: { "User-Agent": "Wallpaper-Studio/2.1" } });
+      if (!r.ok) throw new Error(`\u5FC5\u5E94\u63A5\u53E3\u6682\u4E0D\u53EF\u7528 (${r.status})`);
+      return await r.json();
+    })
+  );
+  const byBase = /* @__PURE__ */ new Map();
+  for (const data of responses) {
+    for (const img of data.images || []) {
+      if (!img.urlbase || !img.urlbase.startsWith("/th?id=")) continue;
+      const id = import_node_crypto3.default.createHash("sha1").update(img.urlbase).digest("hex").slice(0, 12);
+      const rawDate = String(img.enddate || "");
+      const date5 = rawDate.length === 8 ? `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}` : rawDate;
+      const copy = String(img.copyright || "");
+      const title = String(img.title || copy.split("(")[0] || "\u5FC5\u5E94\u6BCF\u65E5\u7F8E\u56FE").trim().slice(0, 48);
+      byBase.set(img.urlbase, {
+        id,
+        date: date5,
+        title,
+        story: copy.replace(/\s*\(©.*?\)\s*$/, "").trim() || title,
+        thumbUrl: `${BING_HOST}${img.urlbase}_800x480.jpg`,
+        hdUrl: `${BING_HOST}${img.urlbase}_1920x1080.jpg`,
+        uhdUrl: `${BING_HOST}${img.urlbase}_UHD.jpg`
+      });
+    }
+  }
+  const items2 = [...byBase.values()].sort((a, b) => b.date.localeCompare(a.date));
+  if (items2.length > 0) {
+    import_node_fs3.default.mkdirSync(dataDir, { recursive: true });
+    import_node_fs3.default.writeFileSync(cacheFile, JSON.stringify({ fetchedAt: Date.now(), items: items2 }, null, 2));
+  }
+  return items2;
+}
+async function getBingThumbDataUri(dataDir, item) {
+  const cacheDir = import_node_path3.default.join(dataDir, "bing-cache");
+  import_node_fs3.default.mkdirSync(cacheDir, { recursive: true });
+  const file2 = import_node_path3.default.join(cacheDir, `${item.id}.jpg`);
+  if (import_node_fs3.default.existsSync(file2)) {
+    return `data:image/jpeg;base64,${import_node_fs3.default.readFileSync(file2).toString("base64")}`;
+  }
+  const { buf } = await fetchBytesLimited(item.thumbUrl, 600 * 1024, 12e3);
+  import_node_fs3.default.writeFileSync(file2, buf);
+  try {
+    const entries = import_node_fs3.default.readdirSync(cacheDir).map((name) => ({ name, mtime: import_node_fs3.default.statSync(import_node_path3.default.join(cacheDir, name)).mtimeMs })).sort((a, b) => b.mtime - a.mtime);
+    for (const stale of entries.slice(36)) import_node_fs3.default.rmSync(import_node_path3.default.join(cacheDir, stale.name), { force: true });
+  } catch {
+  }
+  return `data:image/jpeg;base64,${buf.toString("base64")}`;
+}
+async function downloadBingWallpaper(item) {
+  try {
+    const { buf: buf2 } = await fetchBytesLimited(item.uhdUrl, 3.85 * 1024 * 1024, 2e4);
+    if (buf2.length > 1e3 && buf2[0] === 255 && buf2[1] === 216) return { buf: buf2, ext: ".jpg" };
+  } catch {
+  }
+  const { buf } = await fetchBytesLimited(item.hdUrl, MAX_BYTES, 2e4);
+  if (!(buf.length > 1e3 && buf[0] === 255 && buf[1] === 216)) {
+    throw new Error("\u5FC5\u5E94\u58C1\u7EB8\u4E0B\u8F7D\u6821\u9A8C\u5931\u8D25");
+  }
+  return { buf, ext: ".jpg" };
+}
+async function downloadRemoteImage(rawUrl) {
+  const u = await assertPublicHttpsUrl(rawUrl);
+  const { buf, contentType } = await fetchBytesLimited(u.toString(), MAX_BYTES, 2e4);
+  let ext = null;
+  if (buf.length >= 8 && buf[0] === 137 && buf[1] === 80 && buf[2] === 78 && buf[3] === 71) ext = ".png";
+  else if (buf.length >= 3 && buf[0] === 255 && buf[1] === 216 && buf[2] === 255) ext = ".jpg";
+  else if (buf.length >= 12 && buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP") ext = ".webp";
+  else if (contentType.includes("svg") || /<svg[\s>]/i.test(buf.toString("utf8", 0, Math.min(buf.length, 512)))) ext = ".svg";
+  if (!ext) throw new Error("\u8BE5\u94FE\u63A5\u4E0D\u662F\u6709\u6548\u7684 PNG / JPG / WebP / SVG \u56FE\u7247");
+  const baseName = decodeURIComponent(import_node_path3.default.basename(u.pathname, import_node_path3.default.extname(u.pathname)) || "").replace(/[^a-zA-Z0-9\u4e00-\u9fa5_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 28);
+  return { buf, ext, title: baseName || "\u7F51\u7EDC\u58C1\u7EB8" };
+}
+function scanLocalFolder(folderPath) {
+  const absDir = import_node_path3.default.resolve(folderPath.trim().replace(/^["']|["']$/g, ""));
+  if (!import_node_fs3.default.existsSync(absDir) || !import_node_fs3.default.statSync(absDir).isDirectory()) {
+    throw new Error(`\u627E\u4E0D\u5230\u6587\u4EF6\u5939\uFF1A${absDir}`);
+  }
+  const allowed = /* @__PURE__ */ new Set([".png", ".jpg", ".jpeg", ".webp", ".svg"]);
+  const entries = import_node_fs3.default.readdirSync(absDir, { withFileTypes: true });
+  const out = [];
+  for (const e of entries) {
+    if (!e.isFile()) continue;
+    const ext = import_node_path3.default.extname(e.name).toLowerCase();
+    if (!allowed.has(ext)) continue;
+    const full = import_node_path3.default.join(absDir, e.name);
+    try {
+      const st = import_node_fs3.default.statSync(full);
+      const limit = ext === ".svg" ? 512 * 1024 : MAX_BYTES;
+      if (st.size === 0 || st.size > limit) continue;
+      out.push({
+        id: import_node_crypto3.default.createHash("sha1").update(full).digest("hex").slice(0, 12),
+        title: import_node_path3.default.basename(e.name, ext).slice(0, 40),
+        filePath: full,
+        ext,
+        sizeBytes: st.size
+      });
+    } catch {
+    }
+    if (out.length >= 96) break;
+  }
+  return out;
+}
+
+// src/server.ts
+var import_node_fs4 = __toESM(require("node:fs"));
+var import_node_os = __toESM(require("node:os"));
+var import_node_path4 = __toESM(require("node:path"));
+var import_node_crypto4 = __toESM(require("node:crypto"));
 
 // node_modules/zod/v3/helpers/util.js
 var util;
@@ -8723,8 +8901,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path4, errorMaps, issueData } = params;
-  const fullPath = [...path4, ...issueData.path || []];
+  const { data, path: path5, errorMaps, issueData } = params;
+  const fullPath = [...path5, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -8839,11 +9017,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path4, key) {
+  constructor(parent, value, path5, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path4;
+    this._path = path5;
     this._key = key;
   }
   get path() {
@@ -12798,10 +12976,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path4) {
-  if (!path4)
+function getElementAtPath(obj, path5) {
+  if (!path5)
     return obj;
-  return path4.reduce((acc, key) => acc?.[key], obj);
+  return path5.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -13141,11 +13319,11 @@ function explicitlyAborted(x2, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path4, issues) {
+function prefixIssues(path5, issues) {
   return issues.map((iss) => {
     var _a4;
     (_a4 = iss).path ?? (_a4.path = []);
-    iss.path.unshift(path4);
+    iss.path.unshift(path5);
     return iss;
   });
 }
@@ -13607,16 +13785,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path4 = []) => {
+  const processError = (error63, path5 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path4, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path5, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
       } else {
-        const fullpath = [...path4, ...issue2.path];
+        const fullpath = [...path5, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -13655,17 +13833,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path4 = []) => {
+  const processError = (error63, path5 = []) => {
     var _a4;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path4, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path5, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
       } else {
-        const fullpath = [...path4, ...issue2.path];
+        const fullpath = [...path5, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -13704,8 +13882,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path4 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path4) {
+  const path5 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path5) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -29256,11 +29434,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path4) {
-  if (path4.length === 0) {
+function getDotPath(path5) {
+  if (path5.length === 0) {
     return "object root";
   }
-  return path4.reduce((acc, seg, index) => {
+  return path5.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -31487,13 +31665,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path4 = ref.slice(1).split("/").filter(Boolean);
-  if (path4.length === 0) {
+  const path5 = ref.slice(1).split("/").filter(Boolean);
+  if (path5.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path4[0] === defsKey) {
-    const key = path4[1] === void 0 ? void 0 : decodeJSONPointerSegment(path4[1]);
+  if (path5[0] === defsKey) {
+    const key = path5[1] === void 0 ? void 0 : decodeJSONPointerSegment(path5[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -38922,40 +39100,40 @@ var PREVIEW_EXTENSIONS = {
   ".gif": "image/gif"
 };
 function parseCliArgs(argv) {
-  let pluginRoot = import_node_path3.default.resolve(__dirname, "..");
+  let pluginRoot = import_node_path4.default.resolve(__dirname, "..");
   let dataDir = "";
   let appHtml = process.env.WALLPAPER_STUDIO_APP_HTML;
   for (const arg of argv) {
     if (arg.startsWith("--plugin-root=")) {
       const val = arg.slice("--plugin-root=".length).trim();
-      if (val && !val.includes("${PLUGIN_ROOT}")) pluginRoot = import_node_path3.default.resolve(val);
+      if (val && !val.includes("${PLUGIN_ROOT}")) pluginRoot = import_node_path4.default.resolve(val);
     } else if (arg.startsWith("--data-dir=")) {
       const val = arg.slice("--data-dir=".length).trim();
-      if (val && !val.includes("${PLUGIN_DATA}")) dataDir = import_node_path3.default.resolve(val);
+      if (val && !val.includes("${PLUGIN_DATA}")) dataDir = import_node_path4.default.resolve(val);
     } else if (arg.startsWith("--app-html=")) {
-      appHtml = import_node_path3.default.resolve(arg.slice("--app-html=".length).trim());
+      appHtml = import_node_path4.default.resolve(arg.slice("--app-html=".length).trim());
     }
   }
   if (!dataDir) {
-    dataDir = import_node_path3.default.join(pluginRoot, "data");
+    dataDir = import_node_path4.default.join(pluginRoot, "data");
   }
   return { pluginRoot, dataDir, appHtml };
 }
 var config2 = parseCliArgs(process.argv.slice(2));
 var PLUGIN_ROOT = config2.pluginRoot;
-var PLUGIN_DIR_NAME = import_node_path3.default.basename(PLUGIN_ROOT);
-var ASSETS_DIR = import_node_path3.default.join(PLUGIN_ROOT, "assets");
-var THEMES_DIR = import_node_path3.default.join(PLUGIN_ROOT, "themes");
+var PLUGIN_DIR_NAME = import_node_path4.default.basename(PLUGIN_ROOT);
+var ASSETS_DIR = import_node_path4.default.join(PLUGIN_ROOT, "assets");
+var THEMES_DIR = import_node_path4.default.join(PLUGIN_ROOT, "themes");
 var DATA_DIR = config2.dataDir;
-var LIBRARY_FILE = import_node_path3.default.join(DATA_DIR, "library.json");
-var STUDIO_META_FILE = import_node_path3.default.join(DATA_DIR, "studio.json");
-var DARK_THEME_FILE = import_node_path3.default.join(THEMES_DIR, "wallpaper-dark.json");
-var LIGHT_THEME_FILE = import_node_path3.default.join(THEMES_DIR, "wallpaper-light.json");
+var LIBRARY_FILE = import_node_path4.default.join(DATA_DIR, "library.json");
+var STUDIO_META_FILE = import_node_path4.default.join(DATA_DIR, "studio.json");
+var DARK_THEME_FILE = import_node_path4.default.join(THEMES_DIR, "wallpaper-dark.json");
+var LIGHT_THEME_FILE = import_node_path4.default.join(THEMES_DIR, "wallpaper-light.json");
 var uploadSessions = /* @__PURE__ */ new Map();
 function ensureDirectories() {
-  import_node_fs3.default.mkdirSync(ASSETS_DIR, { recursive: true });
-  import_node_fs3.default.mkdirSync(THEMES_DIR, { recursive: true });
-  import_node_fs3.default.mkdirSync(DATA_DIR, { recursive: true });
+  import_node_fs4.default.mkdirSync(ASSETS_DIR, { recursive: true });
+  import_node_fs4.default.mkdirSync(THEMES_DIR, { recursive: true });
+  import_node_fs4.default.mkdirSync(DATA_DIR, { recursive: true });
 }
 function getHeroPreset() {
   return CURATED_PRESETS.find((p) => p.id === "preset-starry-coast") || CURATED_PRESETS[0];
@@ -39006,8 +39184,8 @@ function stripJsoncComments(raw) {
 }
 function readJsonSafe(filePath) {
   try {
-    if (!import_node_fs3.default.existsSync(filePath)) return null;
-    const raw = import_node_fs3.default.readFileSync(filePath, "utf-8");
+    if (!import_node_fs4.default.existsSync(filePath)) return null;
+    const raw = import_node_fs4.default.readFileSync(filePath, "utf-8");
     return JSON.parse(stripJsoncComments(raw));
   } catch {
     return null;
@@ -39015,8 +39193,8 @@ function readJsonSafe(filePath) {
 }
 function writeJsonAtomic(filePath, data) {
   const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
-  import_node_fs3.default.writeFileSync(tmpPath, JSON.stringify(data, null, 2) + "\n", "utf-8");
-  import_node_fs3.default.renameSync(tmpPath, filePath);
+  import_node_fs4.default.writeFileSync(tmpPath, JSON.stringify(data, null, 2) + "\n", "utf-8");
+  import_node_fs4.default.renameSync(tmpPath, filePath);
 }
 function resolveContainedAssetPath(relSrc) {
   if (typeof relSrc !== "string") return null;
@@ -39024,20 +39202,20 @@ function resolveContainedAssetPath(relSrc) {
   if (!trimmed || trimmed.startsWith("/") || trimmed.includes("..") || /^[a-zA-Z]+:/.test(trimmed)) {
     return null;
   }
-  const absPath = import_node_path3.default.resolve(PLUGIN_ROOT, trimmed);
-  const relCheck = import_node_path3.default.relative(PLUGIN_ROOT, absPath);
-  if (relCheck.startsWith("..") || import_node_path3.default.isAbsolute(relCheck)) {
+  const absPath = import_node_path4.default.resolve(PLUGIN_ROOT, trimmed);
+  const relCheck = import_node_path4.default.relative(PLUGIN_ROOT, absPath);
+  if (relCheck.startsWith("..") || import_node_path4.default.isAbsolute(relCheck)) {
     return null;
   }
-  const ext = import_node_path3.default.extname(absPath).toLowerCase();
+  const ext = import_node_path4.default.extname(absPath).toLowerCase();
   if (!ALLOWED_EXTENSIONS[ext]) return null;
   return { absPath, normalizedRel: relCheck.replace(/\\/g, "/"), ext };
 }
 function verifyExistingAsset(relSrc) {
   const resolved = resolveContainedAssetPath(relSrc);
   if (!resolved) return { ok: false, error: `\u65E0\u6548\u7684\u58C1\u7EB8\u8DEF\u5F84\uFF1A${relSrc}` };
-  if (!import_node_fs3.default.existsSync(resolved.absPath)) return { ok: false, error: `\u58C1\u7EB8\u6587\u4EF6\u4E0D\u5B58\u5728\uFF1A${relSrc}` };
-  const stat = import_node_fs3.default.lstatSync(resolved.absPath);
+  if (!import_node_fs4.default.existsSync(resolved.absPath)) return { ok: false, error: `\u58C1\u7EB8\u6587\u4EF6\u4E0D\u5B58\u5728\uFF1A${relSrc}` };
+  const stat = import_node_fs4.default.lstatSync(resolved.absPath);
   if (stat.isSymbolicLink() || !stat.isFile()) return { ok: false, error: `\u4E0D\u652F\u6301\u7B26\u53F7\u94FE\u63A5\uFF1A${relSrc}` };
   const limit = resolved.ext === ".svg" ? MAX_SVG_BYTES : MAX_RASTER_BYTES;
   if (stat.size > limit) return { ok: false, error: `\u6587\u4EF6\u4F53\u79EF\u8D85\u51FA\u9650\u5236\uFF1A${relSrc}` };
@@ -39192,12 +39370,12 @@ function loadStudioMeta() {
   return meta3;
 }
 function refreshDesktop(meta3, changeMode) {
-  const base = import_node_path3.default.join(import_node_os.default.homedir(), ".gemini", "config");
-  if (PLUGIN_ROOT !== import_node_path3.default.join(base, "plugins", "wallpaper-studio")) return;
-  const file2 = import_node_path3.default.join(base, "config.json");
-  if (!import_node_fs3.default.existsSync(file2)) return;
+  const base = import_node_path4.default.join(import_node_os.default.homedir(), ".gemini", "config");
+  if (PLUGIN_ROOT !== import_node_path4.default.join(base, "plugins", "wallpaper-studio")) return;
+  const file2 = import_node_path4.default.join(base, "config.json");
+  if (!import_node_fs4.default.existsSync(file2)) return;
   try {
-    const original = import_node_fs3.default.readFileSync(file2, "utf8");
+    const original = import_node_fs4.default.readFileSync(file2, "utf8");
     const config3 = JSON.parse(original);
     const settings = config3.userSettings;
     if (!settings) return;
@@ -39223,7 +39401,7 @@ function refreshDesktop(meta3, changeMode) {
       settings.themeMode = brightness > 170 ? "THEME_MODE_LIGHT" : "THEME_MODE_DARK";
     }
     if (before !== JSON.stringify(settings)) {
-      if (import_node_fs3.default.readFileSync(file2, "utf8") !== original) return "\u5916\u89C2\u8BBE\u7F6E\u5DF2\u53D8\u5316\uFF0C\u8BF7\u518D\u70B9\u4E00\u6B21";
+      if (import_node_fs4.default.readFileSync(file2, "utf8") !== original) return "\u5916\u89C2\u8BBE\u7F6E\u5DF2\u53D8\u5316\uFF0C\u8BF7\u518D\u70B9\u4E00\u6B21";
       writeJsonAtomic(file2, config3);
     }
     if (meta3.syncGlobal && !(dark && light)) return "\u8BF7\u4E3A\u6DF1\u6D45\u4E24\u79CD\u5916\u89C2\u90FD\u542F\u7528 Wallpaper Studio";
@@ -39318,24 +39496,24 @@ function loadLibrary() {
       createdAt: "2026-01-01T00:00:00.000Z"
     });
   }
-  const files = import_node_fs3.default.readdirSync(ASSETS_DIR, { withFileTypes: true });
+  const files = import_node_fs4.default.readdirSync(ASSETS_DIR, { withFileTypes: true });
   const liveCustom = [];
   for (const dirent of files) {
     if (!dirent.isFile()) continue;
     const name = dirent.name;
-    if (name === "logo.svg" || name.startsWith("preset-")) continue;
-    const ext = import_node_path3.default.extname(name).toLowerCase();
+    if (name === "logo.svg" || name.startsWith("preset-") || name.startsWith("wp-chatblur-")) continue;
+    const ext = import_node_path4.default.extname(name).toLowerCase();
     if (!ALLOWED_EXTENSIONS[ext]) continue;
     const relSrc = `assets/${name}`;
     if (builtinSrcSet.has(relSrc)) continue;
     const check2 = verifyExistingAsset(relSrc);
     if (!check2.ok) continue;
     const existing = customBySrc.get(relSrc);
-    const stat = import_node_fs3.default.statSync(import_node_path3.default.join(ASSETS_DIR, name));
+    const stat = import_node_fs4.default.statSync(import_node_path4.default.join(ASSETS_DIR, name));
     liveCustom.push(
       existing ? { ...existing, sizeBytes: check2.sizeBytes || stat.size, mimeType: check2.mimeType || existing.mimeType } : {
-        id: `user-${import_node_crypto3.default.createHash("sha1").update(relSrc).digest("hex").slice(0, 10)}`,
-        title: import_node_path3.default.basename(name, ext).replace(/^wp-\d+-/, ""),
+        id: `user-${import_node_crypto4.default.createHash("sha1").update(relSrc).digest("hex").slice(0, 10)}`,
+        title: import_node_path4.default.basename(name, ext).replace(/^wp-\d+-/, ""),
         src: relSrc,
         mimeType: check2.mimeType || "image/webp",
         sizeBytes: check2.sizeBytes || stat.size,
@@ -39354,9 +39532,9 @@ function saveCustomAssetBytes(title, ext, buf) {
   const validation = validateImageBytes(normalizedExt, buf);
   if (!validation.ok) throw new Error(validation.error || "\u56FE\u7247\u6821\u9A8C\u5931\u8D25");
   const safeSlug = title.replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9\u4e00-\u9fa5_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32) || "wallpaper";
-  const id = `user-${Date.now().toString(36)}-${import_node_crypto3.default.randomBytes(3).toString("hex")}`;
-  const filename = `wp-${Date.now()}-${import_node_crypto3.default.randomBytes(3).toString("hex")}${normalizedExt}`;
-  import_node_fs3.default.writeFileSync(import_node_path3.default.join(ASSETS_DIR, filename), buf);
+  const id = `user-${Date.now().toString(36)}-${import_node_crypto4.default.randomBytes(3).toString("hex")}`;
+  const filename = `wp-${Date.now()}-${import_node_crypto4.default.randomBytes(3).toString("hex")}${normalizedExt}`;
+  import_node_fs4.default.writeFileSync(import_node_path4.default.join(ASSETS_DIR, filename), buf);
   const relSrc = `assets/${filename}`;
   const item = {
     id,
@@ -39390,11 +39568,11 @@ function getFullStatePayload() {
   };
 }
 function readAppHtml() {
-  const htmlPath = config2.appHtml || import_node_path3.default.join(PLUGIN_ROOT, "dist", "app.html");
-  if (!import_node_fs3.default.existsSync(htmlPath)) {
+  const htmlPath = config2.appHtml || import_node_path4.default.join(PLUGIN_ROOT, "dist", "app.html");
+  if (!import_node_fs4.default.existsSync(htmlPath)) {
     return `<!doctype html><html><body style="font-family:system-ui;padding:24px;"><h2>Wallpaper Studio UI \u5C1A\u672A\u6784\u5EFA</h2></body></html>`;
   }
-  return import_node_fs3.default.readFileSync(htmlPath, "utf-8");
+  return import_node_fs4.default.readFileSync(htmlPath, "utf-8");
 }
 var server = new McpServer({
   name: "wallpaper-studio",
@@ -39423,9 +39601,9 @@ server.registerTool(
   "open_wallpaper_studio",
   {
     title: "\u58C1\u7EB8\u5DE5\u574A",
-    description: "\u6253\u5F00 Antigravity \u58C1\u7EB8\u5DE5\u574A v2.0 \u4EA4\u4E92\u754C\u9762\uFF1A\u5185\u7F6E 80 \u5957\u52A8\u9759\u4E0E\u4E92\u52A8\u58C1\u7EB8 + \u65E0\u9650\u521B\u610F\u52A8\u6001\u58C1\u7EB8\u751F\u6210\u5668 + \u7167\u7247\u67D4\u7126\u6EE4\u955C\u5DE5\u574A + \u4FA7\u680F\u6BDB\u73BB\u7483\u900F\u663E + \u663C\u591C\u8282\u5F8B\u4E0E\u5B9A\u65F6\u8F6E\u64AD + \u4E00\u952E\u6C1B\u56F4\u914D\u65B9\u3002",
+    description: "\u6253\u5F00 Antigravity \u58C1\u7EB8\u5DE5\u574A\u4EA4\u4E92\u754C\u9762\uFF1A80 \u6B3E\u7CBE\u9009\u52A8\u9759\u4E0E\u4E92\u52A8\u58C1\u7EB8 + \u5FC5\u5E94\u5168\u7403\u6BCF\u65E5 4K \u5927\u7247 + \u4E00\u952E\u5BF9\u8BDD\u67D4\u7126\u7248 + \u4FA7\u680F\u6BDB\u73BB\u7483\u900F\u663E + \u7126\u70B9\u6784\u56FE\u88C1\u526A + \u672C\u5730\u6587\u4EF6\u5939/\u526A\u8D34\u677F\u76F4\u8D34\u3002",
     inputSchema: {
-      initialTab: external_exports.enum(["gallery", "create", "customize", "upload"]).optional(),
+      initialTab: external_exports.enum(["gallery", "discover", "customize", "upload"]).optional(),
       mode: external_exports.enum(["dark", "light"]).optional()
     },
     _meta: {
@@ -39481,7 +39659,7 @@ server.registerTool(
     if (!check2.ok || !check2.absPath || !check2.mimeType) {
       return { isError: true, content: [{ type: "text", text: check2.error || "\u65E0\u6CD5\u8BFB\u53D6\u7D20\u6750" }] };
     }
-    const buf = import_node_fs3.default.readFileSync(check2.absPath);
+    const buf = import_node_fs4.default.readFileSync(check2.absPath);
     return {
       content: [{ type: "text", text: "ok" }],
       structuredContent: {
@@ -39531,7 +39709,7 @@ server.registerTool(
   async ({ title, ext, totalChunks }) => {
     const now = Date.now();
     for (const [k, s] of uploadSessions.entries()) if (now - s.createdAt > 10 * 60 * 1e3) uploadSessions.delete(k);
-    const id = import_node_crypto3.default.randomBytes(8).toString("hex");
+    const id = import_node_crypto4.default.randomBytes(8).toString("hex");
     uploadSessions.set(id, { id, title, ext, totalChunks, chunks: /* @__PURE__ */ new Map(), createdAt: now });
     return { content: [{ type: "text", text: "ok" }], structuredContent: { uploadId: id } };
   }
@@ -39595,9 +39773,9 @@ server.registerTool(
   },
   async ({ filePath, title }) => {
     try {
-      const abs = import_node_path3.default.resolve(filePath.trim().replace(/^["']|["']$/g, ""));
-      if (!import_node_fs3.default.existsSync(abs) || !import_node_fs3.default.statSync(abs).isFile()) throw new Error(`\u627E\u4E0D\u5230\u6587\u4EF6\uFF1A${abs}`);
-      const ext = import_node_path3.default.extname(abs).toLowerCase();
+      const abs = import_node_path4.default.resolve(filePath.trim().replace(/^["']|["']$/g, ""));
+      if (!import_node_fs4.default.existsSync(abs) || !import_node_fs4.default.statSync(abs).isFile()) throw new Error(`\u627E\u4E0D\u5230\u6587\u4EF6\uFF1A${abs}`);
+      const ext = import_node_path4.default.extname(abs).toLowerCase();
       if (ext === ".gif") {
         let converted;
         try {
@@ -39605,15 +39783,15 @@ server.registerTool(
         } catch {
           throw new Error("Antigravity \u539F\u751F\u4E3B\u9898\u4E0D\u652F\u6301 .gif\uFF0C\u9700\u5B89\u88C5 FFmpeg \u81EA\u52A8\u8F6C\u4E3A\u52A8\u6001 WebP\uFF0C\u6216\u6539\u7528 .webp / .svg");
         }
-        const asset2 = saveCustomAssetBytes(title && title.trim() || import_node_path3.default.basename(abs, ext), ".webp", converted);
+        const asset2 = saveCustomAssetBytes(title && title.trim() || import_node_path4.default.basename(abs, ext), ".webp", converted);
         return {
           content: [{ type: "text", text: `\u5DF2\u5C06 GIF \u8F6C\u4E3A\u52A8\u6001 WebP \u5E76\u5BFC\u5165 ${asset2.title}` }],
           structuredContent: { asset: asset2, library: loadLibrary() }
         };
       }
       if (!ALLOWED_EXTENSIONS[ext]) throw new Error(`\u4E0D\u652F\u6301\u7684\u683C\u5F0F "${ext}"\uFF0C\u8BF7\u4F7F\u7528 .png / .jpg / .jpeg / .webp / .svg`);
-      const buf = import_node_fs3.default.readFileSync(abs);
-      const asset = saveCustomAssetBytes(title && title.trim() || import_node_path3.default.basename(abs, ext), ext, buf);
+      const buf = import_node_fs4.default.readFileSync(abs);
+      const asset = saveCustomAssetBytes(title && title.trim() || import_node_path4.default.basename(abs, ext), ext, buf);
       return {
         content: [{ type: "text", text: `\u5DF2\u5BFC\u5165 ${asset.title}` }],
         structuredContent: { asset, library: loadLibrary() }
@@ -39634,12 +39812,12 @@ server.registerTool(
     try {
       if (CURATED_PRESETS.some((p) => p.src === src)) throw new Error("\u5185\u7F6E\u58C1\u7EB8\u4E0D\u53EF\u5220\u9664");
       const resolved = resolveContainedAssetPath(src);
-      if (!resolved || import_node_path3.default.dirname(resolved.absPath) !== ASSETS_DIR || import_node_path3.default.basename(resolved.absPath) === "logo.svg") {
+      if (!resolved || import_node_path4.default.dirname(resolved.absPath) !== ASSETS_DIR || import_node_path4.default.basename(resolved.absPath) === "logo.svg") {
         throw new Error("\u53EA\u80FD\u5220\u9664\u81EA\u5B9A\u4E49\u4E0A\u4F20\u7684\u58C1\u7EB8");
       }
       const current = loadStudioMeta();
       if ([current.darkTheme, current.lightTheme].some((theme) => Object.values(theme.wallpapers || {}).some((w) => w?.src === src))) throw Error("\u6B63\u5728\u4F7F\u7528\u8FD9\u5F20\u58C1\u7EB8\uFF0C\u8BF7\u5148\u9009\u62E9\u53E6\u4E00\u5F20");
-      if (import_node_fs3.default.existsSync(resolved.absPath)) import_node_fs3.default.unlinkSync(resolved.absPath);
+      if (import_node_fs4.default.existsSync(resolved.absPath)) import_node_fs4.default.unlinkSync(resolved.absPath);
       const existing = readJsonSafe(LIBRARY_FILE) || [];
       writeJsonAtomic(LIBRARY_FILE, existing.filter((x2) => x2.src !== src));
       return { content: [{ type: "text", text: "\u5DF2\u5220\u9664" }], structuredContent: getFullStatePayload() };
@@ -39807,12 +39985,12 @@ server.registerTool(
     }
   }
 );
-var orderFile = import_node_path3.default.join(DATA_DIR, "gallery-order.json");
-var prefsFile = import_node_path3.default.join(DATA_DIR, "preferences.json");
-var favFile = import_node_path3.default.join(DATA_DIR, "favorites.json");
-var selectedFile = import_node_path3.default.join(DATA_DIR, "live-selection.json");
-var sidebarCachePng = import_node_path3.default.join(DATA_DIR, "sidebar-wallpaper.png");
-var sidebarCacheMeta = import_node_path3.default.join(DATA_DIR, "sidebar-wallpaper.meta.json");
+var orderFile = import_node_path4.default.join(DATA_DIR, "gallery-order.json");
+var prefsFile = import_node_path4.default.join(DATA_DIR, "preferences.json");
+var favFile = import_node_path4.default.join(DATA_DIR, "favorites.json");
+var selectedFile = import_node_path4.default.join(DATA_DIR, "live-selection.json");
+var sidebarCachePng = import_node_path4.default.join(DATA_DIR, "sidebar-wallpaper.png");
+var sidebarCacheMeta = import_node_path4.default.join(DATA_DIR, "sidebar-wallpaper.meta.json");
 var restoring = false;
 var sidebarRev = 1;
 var DEFAULT_CIRCADIAN = {
@@ -39909,6 +40087,31 @@ function pickAndApplyShuffle(poolOverride) {
 function tickAutomation(forceCircadian = false) {
   try {
     const prefs = readStoredPrefs();
+    if (prefs.bingDaily) {
+      const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+      if (prefs.bingLastDate !== today) {
+        void (async () => {
+          try {
+            const list = await fetchBingFeed(DATA_DIR, false);
+            const first = list[0];
+            if (!first || first.date === prefs.bingLastDate) return;
+            const dl = await downloadBingWallpaper(first);
+            const asset = saveCustomAssetBytes(`\u5FC5\u5E94\xB7${first.title}`, dl.ext, dl.buf);
+            const meta3 = loadStudioMeta();
+            const homeOp = meta3.darkTheme.wallpapers?.home?.opacity ?? 0.94;
+            const chatOp = meta3.darkTheme.wallpapers?.chat?.opacity ?? 0.18;
+            meta3.darkTheme.wallpapers = { ...meta3.darkTheme.wallpapers, home: { src: asset.src, rendering: "auto", opacity: homeOp }, chat: { src: asset.src, rendering: "auto", opacity: chatOp } };
+            if (!meta3.syncGlobal) {
+              meta3.lightTheme.wallpapers = { ...meta3.lightTheme.wallpapers, home: { src: asset.src, rendering: "auto", opacity: homeOp }, chat: { src: asset.src, rendering: "auto", opacity: chatOp } };
+            }
+            saveStudioAndThemes(meta3, false, true);
+            writeJsonAtomic(prefsFile, { ...readStoredPrefs(), bingLastDate: today });
+          } catch {
+          }
+        })();
+        return;
+      }
+    }
     const circ = getCircadianConfig(prefs);
     if (circ.enabled) {
       const hour = (/* @__PURE__ */ new Date()).getHours();
@@ -39949,9 +40152,9 @@ function syncSidebarOverlay(meta3) {
   const mode = p.sidebarMode === "home" ? "home" : "always";
   const src = getActiveWallpaperSrc(meta3);
   const resolved = src ? resolveContainedAssetPath(src) : null;
-  const imagePath = resolved && import_node_fs3.default.existsSync(resolved.absPath) ? resolved.absPath : "";
+  const imagePath = resolved && import_node_fs4.default.existsSync(resolved.absPath) ? resolved.absPath : "";
   const cacheMeta = readJsonSafe(sidebarCacheMeta);
-  const fallbackPath = import_node_fs3.default.existsSync(sidebarCachePng) && (!cacheMeta?.src || cacheMeta.src === src) ? sidebarCachePng : "";
+  const fallbackPath = import_node_fs4.default.existsSync(sidebarCachePng) && (!cacheMeta?.src || cacheMeta.src === src) ? sidebarCachePng : "";
   sidebarOverlay(PLUGIN_ROOT, DATA_DIR, {
     enabled: enabled && opacity > 0 && Boolean(imagePath || fallbackPath),
     opacity: opacity / 100,
@@ -39965,7 +40168,7 @@ function syncSidebarOverlay(meta3) {
 }
 function preferences() {
   const p = readStoredPrefs();
-  const [alpha, reading] = import_node_fs3.default.existsSync(import_node_path3.default.join(DATA_DIR, "live-window")) ? import_node_fs3.default.readFileSync(import_node_path3.default.join(DATA_DIR, "live-window"), "utf8").split(",").map(Number) : [60, 18];
+  const [alpha, reading] = import_node_fs4.default.existsSync(import_node_path4.default.join(DATA_DIR, "live-window")) ? import_node_fs4.default.readFileSync(import_node_path4.default.join(DATA_DIR, "live-window"), "utf8").split(",").map(Number) : [60, 18];
   const sidebarOpacity = typeof p.sidebarOpacity === "number" ? Math.max(0, Math.min(60, Math.round(p.sidebarOpacity))) : 24;
   const sidebarWidth = typeof p.sidebarWidth === "number" ? Math.max(160, Math.min(440, Math.round(p.sidebarWidth))) : 260;
   const sidebarBlur = typeof p.sidebarBlur === "number" ? Math.max(0, Math.min(28, Math.round(p.sidebarBlur))) : 12;
@@ -39976,15 +40179,17 @@ function preferences() {
     reading,
     filterOrder: normalizeOrder(readJsonSafe(orderFile)),
     favorites: readFavorites(),
-    linked: import_node_fs3.default.existsSync(import_node_path3.default.join(DATA_DIR, "live-window.ready")) && import_node_fs3.default.existsSync(import_node_path3.default.join(DATA_DIR, "live-window")),
-    style: readJsonSafe(import_node_path3.default.join(DATA_DIR, "light-style.json")) || 0,
+    linked: import_node_fs4.default.existsSync(import_node_path4.default.join(DATA_DIR, "live-window.ready")) && import_node_fs4.default.existsSync(import_node_path4.default.join(DATA_DIR, "live-window")),
+    style: readJsonSafe(import_node_path4.default.join(DATA_DIR, "light-style.json")) || 0,
     autoCheck: p.autoCheck !== false,
-    homeLight: import_node_fs3.default.existsSync(import_node_path3.default.join(DATA_DIR, "home-light.enabled")),
+    homeLight: import_node_fs4.default.existsSync(import_node_path4.default.join(DATA_DIR, "home-light.enabled")),
     sidebarVeil,
     sidebarOpacity,
     sidebarWidth,
     sidebarBlur,
     sidebarMode,
+    bingDaily: Boolean(p.bingDaily),
+    localFolder: typeof p.localFolder === "string" ? p.localFolder : "",
     shuffle: getShuffleConfig(p),
     circadian: getCircadianConfig(p),
     canUndo: undoStack.length > 0,
@@ -39992,6 +40197,8 @@ function preferences() {
   };
 }
 var items = [];
+var bingItems = [];
+var folderItems = [];
 server.registerTool("app_studio_action", {
   title: "Wallpaper Studio controls",
   inputSchema: {
@@ -40026,15 +40233,28 @@ server.registerTool("app_studio_action", {
       "undo",
       "renameAsset",
       "exportSnapshot",
-      "importSnapshot"
+      "importSnapshot",
+      "bingFeed",
+      "bingThumb",
+      "bingApply",
+      "bingDaily",
+      "importUrl",
+      "scanFolder",
+      "folderThumb",
+      "folderImport",
+      "saveChatBlur",
+      "clearChatBlur"
     ]),
     id: external_exports.string().max(160).optional(),
     enabled: external_exports.boolean().optional(),
+    force: external_exports.boolean().optional(),
     opacity: external_exports.number().min(0).max(60).optional(),
     width: external_exports.number().int().min(160).max(440).optional(),
     blur: external_exports.number().int().min(0).max(28).optional(),
     mode: external_exports.enum(["always", "home"]).optional(),
     src: external_exports.string().max(200).optional(),
+    url: external_exports.string().max(2048).optional(),
+    folderPath: external_exports.string().max(500).optional(),
     title: external_exports.string().max(80).optional(),
     base64: external_exports.string().optional(),
     intervalMinutes: external_exports.number().int().optional(),
@@ -40046,13 +40266,89 @@ server.registerTool("app_studio_action", {
     snapshot: external_exports.string().max(12e4).optional()
   },
   _meta: { ui: { visibility: ["app"] } }
-}, async ({ action, id, enabled, alpha, reading, order, opacity, width, blur, mode, src, title, base64: base643, intervalMinutes, pool, dayPresetId, nightPresetId, dayStartHour, nightStartHour, snapshot }) => {
+}, async ({ action, id, enabled, force, alpha, reading, order, opacity, width, blur, mode, src, url: url2, folderPath, title, base64: base643, intervalMinutes, pool, dayPresetId, nightPresetId, dayStartHour, nightStartHour, snapshot }) => {
   try {
     let result = {};
     if (action === "sort") {
       const filterOrder = normalizeOrder(order);
       writeJsonAtomic(orderFile, filterOrder);
       result = { filterOrder };
+    } else if (action === "bingFeed") {
+      bingItems = await fetchBingFeed(DATA_DIR, Boolean(force));
+      result = { items: bingItems.map(({ id: id2, date: date5, title: title2, story }) => ({ id: id2, date: date5, title: title2, story })) };
+    } else if (action === "bingThumb") {
+      if (!bingItems.length) bingItems = await fetchBingFeed(DATA_DIR, false);
+      const it = bingItems.find((x2) => x2.id === id);
+      if (!it) throw Error("\u672A\u627E\u5230\u5FC5\u5E94\u7F8E\u56FE\u6761\u76EE");
+      result = { dataUri: await getBingThumbDataUri(DATA_DIR, it) };
+    } else if (action === "bingApply") {
+      if (!bingItems.length) bingItems = await fetchBingFeed(DATA_DIR, false);
+      const it = bingItems.find((x2) => x2.id === id);
+      if (!it) throw Error("\u672A\u627E\u5230\u5FC5\u5E94\u7F8E\u56FE\u6761\u76EE");
+      const dl = await downloadBingWallpaper(it);
+      const asset = saveCustomAssetBytes(`\u5FC5\u5E94\xB7${it.title}`, dl.ext, dl.buf);
+      result = { asset, library: loadLibrary() };
+    } else if (action === "bingDaily") {
+      const cur = readStoredPrefs();
+      writeJsonAtomic(prefsFile, { ...cur, bingDaily: !!enabled });
+      result = preferences();
+    } else if (action === "importUrl") {
+      if (!url2?.trim()) throw Error("\u8BF7\u8F93\u5165\u6709\u6548\u7684 HTTPS \u56FE\u7247\u94FE\u63A5");
+      const dl = await downloadRemoteImage(url2.trim());
+      const asset = saveCustomAssetBytes(title?.trim() || dl.title, dl.ext, dl.buf);
+      result = { asset, library: loadLibrary() };
+    } else if (action === "scanFolder") {
+      const targetDir = (folderPath || readStoredPrefs().localFolder || "").trim();
+      if (!targetDir) throw Error("\u8BF7\u8F93\u5165\u672C\u5730\u58C1\u7EB8\u6587\u4EF6\u5939\u8DEF\u5F84");
+      folderItems = scanLocalFolder(targetDir);
+      writeJsonAtomic(prefsFile, { ...readStoredPrefs(), localFolder: import_node_path4.default.resolve(targetDir.replace(/^["']|["']$/g, "")) });
+      result = { folder: import_node_path4.default.resolve(targetDir.replace(/^["']|["']$/g, "")), items: folderItems.map(({ id: id2, title: title2, ext, sizeBytes }) => ({ id: id2, title: title2, ext, sizeBytes })) };
+    } else if (action === "folderThumb") {
+      const it = folderItems.find((x2) => x2.id === id);
+      if (!it || !import_node_fs4.default.existsSync(it.filePath)) throw Error("\u8BF7\u91CD\u65B0\u626B\u63CF\u6587\u4EF6\u5939");
+      const bytes = import_node_fs4.default.readFileSync(it.filePath);
+      result = { dataUri: `data:${ALLOWED_EXTENSIONS[it.ext] || "image/jpeg"};base64,${bytes.toString("base64")}` };
+    } else if (action === "folderImport") {
+      const it = folderItems.find((x2) => x2.id === id);
+      if (!it || !import_node_fs4.default.existsSync(it.filePath)) throw Error("\u8BF7\u91CD\u65B0\u626B\u63CF\u6587\u4EF6\u5939");
+      const bytes = import_node_fs4.default.readFileSync(it.filePath);
+      const asset = saveCustomAssetBytes(it.title, it.ext, bytes);
+      result = { asset, library: loadLibrary() };
+    } else if (action === "saveChatBlur") {
+      if (!base643) throw Error("\u7F3A\u5C11\u67D4\u7126\u56FE\u50CF\u6570\u636E");
+      const buf = Buffer.from(base643, "base64");
+      const val = validateImageBytes(".webp", buf);
+      if (!val.ok) throw Error(val.error || "\u65E0\u6548\u7684\u67D4\u7126\u56FE");
+      for (const f of import_node_fs4.default.readdirSync(ASSETS_DIR)) {
+        if (f.startsWith("wp-chatblur-")) import_node_fs4.default.rmSync(import_node_path4.default.join(ASSETS_DIR, f), { force: true });
+      }
+      const filename = `wp-chatblur-${Date.now()}.webp`;
+      import_node_fs4.default.writeFileSync(import_node_path4.default.join(ASSETS_DIR, filename), buf);
+      const relSrc = `assets/${filename}`;
+      const meta3 = loadStudioMeta();
+      const chatOp = meta3.darkTheme.wallpapers?.chat?.opacity ?? 0.22;
+      meta3.darkTheme = { ...meta3.darkTheme, wallpapers: { ...meta3.darkTheme.wallpapers, chat: { src: relSrc, rendering: "auto", opacity: chatOp } } };
+      if (!meta3.syncGlobal) {
+        const lOp = meta3.lightTheme.wallpapers?.chat?.opacity ?? 0.22;
+        meta3.lightTheme = { ...meta3.lightTheme, wallpapers: { ...meta3.lightTheme.wallpapers, chat: { src: relSrc, rendering: "auto", opacity: lOp } } };
+      }
+      const saved = saveStudioAndThemes(meta3, false);
+      result = { ...getFullStatePayload(), warnings: saved.warnings };
+    } else if (action === "clearChatBlur") {
+      const meta3 = loadStudioMeta();
+      const hSrc = meta3.darkTheme.wallpapers?.home?.src;
+      if (hSrc && meta3.darkTheme.wallpapers?.chat) {
+        meta3.darkTheme = { ...meta3.darkTheme, wallpapers: { ...meta3.darkTheme.wallpapers, chat: { ...meta3.darkTheme.wallpapers.chat, src: hSrc } } };
+      }
+      const lhSrc = meta3.lightTheme.wallpapers?.home?.src;
+      if (!meta3.syncGlobal && lhSrc && meta3.lightTheme.wallpapers?.chat) {
+        meta3.lightTheme = { ...meta3.lightTheme, wallpapers: { ...meta3.lightTheme.wallpapers, chat: { ...meta3.lightTheme.wallpapers.chat, src: lhSrc } } };
+      }
+      const saved = saveStudioAndThemes(meta3, false);
+      for (const f of import_node_fs4.default.readdirSync(ASSETS_DIR)) {
+        if (f.startsWith("wp-chatblur-")) import_node_fs4.default.rmSync(import_node_path4.default.join(ASSETS_DIR, f), { force: true });
+      }
+      result = { ...getFullStatePayload(), warnings: saved.warnings };
     } else if (action === "favorite") {
       if (!id) throw Error("\u7F3A\u5C11\u6536\u85CF\u76EE\u6807");
       const cur = readFavorites();
@@ -40080,8 +40376,8 @@ server.registerTool("app_studio_action", {
         throw Error("\u65E0\u6548\u7684 PNG \u7F13\u5B58\u6570\u636E");
       }
       const tmpPng = `${sidebarCachePng}.tmp-${process.pid}-${Date.now()}`;
-      import_node_fs3.default.writeFileSync(tmpPng, buf);
-      import_node_fs3.default.renameSync(tmpPng, sidebarCachePng);
+      import_node_fs4.default.writeFileSync(tmpPng, buf);
+      import_node_fs4.default.renameSync(tmpPng, sidebarCachePng);
       writeJsonAtomic(sidebarCacheMeta, { src, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
       syncSidebarOverlay();
       result = { synced: true };
@@ -40179,15 +40475,15 @@ server.registerTool("app_studio_action", {
       result = { ...getFullStatePayload(), warnings: saved.warnings };
     } else if (action === "status") result = preferences();
     else if (action === "stopLive") {
-      import_node_fs3.default.rmSync(selectedFile, { force: true });
+      import_node_fs4.default.rmSync(selectedFile, { force: true });
       await live(PLUGIN_ROOT, DATA_DIR);
       result = { linked: false };
     } else if (action === "liveOptions") {
       if (!preferences().linked) throw Error("\u8BF7\u5148\u542F\u52A8\u5B9E\u65F6\u8054\u52A8");
-      import_node_fs3.default.writeFileSync(import_node_path3.default.join(DATA_DIR, "live-window"), (alpha || 60) + "," + (reading ?? 18));
+      import_node_fs4.default.writeFileSync(import_node_path4.default.join(DATA_DIR, "live-window"), (alpha || 60) + "," + (reading ?? 18));
     } else if (action === "style") {
       if (!id || !/^([0-9]|1[01])$/.test(id)) throw Error("\u8BF7\u9009\u62E9\u5149\u6548");
-      writeJsonAtomic(import_node_path3.default.join(DATA_DIR, "light-style.json"), Number(id));
+      writeJsonAtomic(import_node_path4.default.join(DATA_DIR, "light-style.json"), Number(id));
       result = preferences();
     } else if (action === "engine") {
       items = engine();
@@ -40210,9 +40506,9 @@ server.registerTool("app_studio_action", {
         result = { linked: true };
       } else if (action === "desktop" || action === "nativePreview") openEngine(item.file, action === "nativePreview");
       else {
-        const st = import_node_fs3.default.lstatSync(item.preview);
+        const st = import_node_fs4.default.lstatSync(item.preview);
         if (!st.isFile() || st.size > MAX_RASTER_BYTES) throw Error("\u5C01\u9762\u4E0D\u53EF\u7528");
-        const bytes = import_node_fs3.default.readFileSync(item.preview);
+        const bytes = import_node_fs4.default.readFileSync(item.preview);
         if (action === "preview") result = { dataUri: "data:" + (PREVIEW_EXTENSIONS[item.ext] || "image/png") + ";base64," + bytes.toString("base64") };
         else {
           const transcode = action === "clip" || action === "still" || action === "pan" || item.ext === ".gif";
@@ -40229,7 +40525,7 @@ server.registerTool("app_studio_action", {
 });
 async function main() {
   ensureDirectories();
-  import_node_fs3.default.rmSync(import_node_path3.default.join(DATA_DIR, "live-window.ready"), { force: true });
+  import_node_fs4.default.rmSync(import_node_path4.default.join(DATA_DIR, "live-window.ready"), { force: true });
   const prefs = preferences();
   if (prefs.homeLight) home(PLUGIN_ROOT, DATA_DIR, true);
   const meta3 = loadStudioMeta();

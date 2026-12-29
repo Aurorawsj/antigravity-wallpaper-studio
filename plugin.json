@@ -1,8 +1,8 @@
 {
   "name": "wallpaper-studio",
   "displayName": "Wallpaper Studio · 壁纸工坊",
-  "version": "2.0.0",
-  "description": "Immersive minimalist wallpaper & atmosphere studio for Antigravity Desktop — 80 curated presets, infinite SVG wallpaper generator, photo soft-focus filter workshop, frosted-glass sidebar veil, circadian day/night & shuffle automation, and one-click mood formulas.",
+  "version": "2.1.0",
+  "description": "Fluid glass wallpaper & atmosphere studio for Antigravity Desktop — 80 curated presets, Bing Daily 4K discovery, 1-click frosted chat companion, color-spectrum filter, focus crop, clipboard paste, local folder browser, and frosted sidebar veil.",
   "logo": "assets/logo.svg",
   "author": {
     "name": "Aurorawsj",

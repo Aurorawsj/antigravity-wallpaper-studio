@@ -85,6 +85,33 @@ try {
   const imported = await call('app_studio_action', {action:'importSnapshot', snapshot:exported.snapshot});
   assert.equal(imported.themeLabel, 'Wallpaper Studio');
 
+  // v2.1 tests: Frosted chat companion, local folder scan/import, Bing daily toggle, SSRF URL guard
+  const sampleWebp = fs.readFileSync(path.join(root, 'assets/preset-starry-coast.webp')).toString('base64');
+  const blurred = await call('app_studio_action', {action:'saveChatBlur', base64:sampleWebp});
+  assert.ok(blurred.darkTheme.wallpapers.chat.src.includes('wp-chatblur-'));
+  assert.equal(blurred.library.some(a => a.src.includes('wp-chatblur-')), false, 'chatblur companion must stay hidden from library');
+  const cleared = await call('app_studio_action', {action:'clearChatBlur'});
+  assert.equal(cleared.darkTheme.wallpapers.chat.src, cleared.darkTheme.wallpapers.home.src);
+
+  const localDir = path.join(home, 'my-walls');
+  fs.mkdirSync(localDir);
+  fs.copyFileSync(path.join(root, 'assets/preset-cloud-sea.webp'), path.join(localDir, 'mountain.webp'));
+  const scanned = await call('app_studio_action', {action:'scanFolder', folderPath:localDir});
+  assert.equal(scanned.items.length, 1);
+  const fThumb = await call('app_studio_action', {action:'folderThumb', id:scanned.items[0].id});
+  assert.ok(fThumb.dataUri.startsWith('data:image/webp;base64,'));
+  const fImp = await call('app_studio_action', {action:'folderImport', id:scanned.items[0].id});
+  assert.ok(fImp.asset.src.endsWith('.webp'));
+
+  const bd = await call('app_studio_action', {action:'bingDaily', enabled:true});
+  assert.equal(bd.bingDaily, true);
+  await call('app_studio_action', {action:'bingDaily', enabled:false});
+
+  const ssrf = await client.callTool({name:'app_studio_action', arguments:{action:'importUrl', url:'https://127.0.0.1/secret.png'}});
+  assert.equal(ssrf.isError, true, 'must block loopback SSRF URL');
+  const nonHttps = await client.callTool({name:'app_studio_action', arguments:{action:'importUrl', url:'http://example.com/a.jpg'}});
+  assert.equal(nonHttps.isError, true, 'must block non-HTTPS URL');
+
   // GIF direct import must never write raw .gif into assets/
   const fakeGif = path.join(home, 'anim.gif');
   fs.writeFileSync(fakeGif, Buffer.from('GIF89a\x01\x00\x01\x00\x00\x00\x00;'));
@@ -133,7 +160,7 @@ try {
 
   const separate = await call('app_apply_preset',{presetId:presets.at(-1).id,syncGlobal:false,targetMode:'light'});
   assert.deepEqual(separate.darkTheme.wallpapers,afterPreset.darkTheme.wallpapers);
-  console.log('PASS: v2.0 (80 presets, frosted sidebar, generator SVG, rename, shuffle, circadian, undo, snapshot, GIF guard, independent slots)');
+  console.log('PASS: v2.1 (80 presets, frosted chat blur, local folder, SSRF guard, frosted sidebar, generator SVG, shuffle, circadian, undo, GIF guard)');
 } finally {
   await client.close();
   fs.rmSync(home,{recursive:true,force:true});
