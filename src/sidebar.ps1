@@ -73,8 +73,8 @@ $mask = [Windows.Media.LinearGradientBrush]::new()
 $mask.StartPoint = [Windows.Point]::new(0, 0)
 $mask.EndPoint = [Windows.Point]::new(1, 0)
 $mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(255, 255, 255, 255), 0.0))
-$mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(255, 255, 255, 255), 0.85))
-$mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(110, 255, 255, 255), 0.95))
+$mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(255, 255, 255, 255), 0.84))
+$mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(115, 255, 255, 255), 0.94))
 $mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(0, 255, 255, 255), 1.0))
 $clip.OpacityMask = $mask
 
@@ -86,10 +86,15 @@ $frame.ClipToBounds = $true
 [Windows.Controls.Canvas]::SetLeft($frame, 0)
 [Windows.Controls.Canvas]::SetTop($frame, 0)
 
+$blurEffect = [Windows.Media.Effects.BlurEffect]::new()
+$blurEffect.Radius = 12
+$blurEffect.RenderingBias = [Windows.Media.Effects.RenderingBias]::Performance
+
 $img = [Windows.Controls.Image]::new()
 $img.Stretch = 'UniformToFill'
 $img.HorizontalAlignment = 'Center'
 $img.VerticalAlignment = 'Center'
+$img.Effect = $blurEffect
 [Windows.Media.RenderOptions]::SetBitmapScalingMode($img, [Windows.Media.BitmapScalingMode]::HighQuality)
 
 [void]$frame.Children.Add($img)
@@ -124,11 +129,13 @@ function Load-BitmapSafe([string]$path) {
 $script:lastTick = [DateTime]::MinValue
 $script:lastImageKey = ''
 $script:enabled = $false
-$script:opacity = 0.22
+$script:opacity = 0.24
 $script:widthDip = 260
+$script:blurRadius = 12.0
+$script:mode = 'always'
 $script:hasImage = $false
 $script:shown = $false
-$script:lx = -99999; $script:ly = -99999; $script:lw = -1; $script:lh = -1; $script:lfw = -1; $script:lzoom = $false
+$script:lx = -99999; $script:ly = -99999; $script:lw = -1; $script:lh = -1; $script:lfw = -1; $script:lzoom = $false; $script:lblur = -1.0
 $script:curAlpha = 0.0
 $script:pollCounter = 0
 
@@ -146,6 +153,22 @@ function Reload-State {
     $wd = [int]$cfg.width
     if ($wd -lt 160) { $wd = 260 }
     $script:widthDip = [Math]::Max(160, [Math]::Min(440, $wd))
+    $br = if ($null -ne $cfg.blur) { [double]$cfg.blur } else { 12.0 }
+    $script:blurRadius = [Math]::Max(0.0, [Math]::Min(28.0, $br))
+    $script:mode = if ($cfg.mode -eq 'home') { 'home' } else { 'always' }
+
+    if ([Math]::Abs($script:blurRadius - $script:lblur) -gt 0.2) {
+      $script:lblur = $script:blurRadius
+      if ($script:blurRadius -le 0.5) {
+        $img.Effect = $null
+        $img.Margin = [Windows.Thickness]::new(0)
+      } else {
+        $blurEffect.Radius = $script:blurRadius
+        $img.Effect = $blurEffect
+        $pad = -[Math]::Ceiling($script:blurRadius * 1.15)
+        $img.Margin = [Windows.Thickness]::new($pad)
+      }
+    }
 
     $imgPath = [string]$cfg.imagePath
     $fbPath = [string]$cfg.fallbackPath
@@ -193,7 +216,8 @@ $timer.Add_Tick({
 
     $fg = [IntPtr]::Zero
     $gx = 0; $gy = 0; $gw = 0; $gh = 0; $dpi = 1.0; $zoomed = $false; $isHome = $false
-    if (![SidebarHost]::TryAntigravity([ref]$fg, [ref]$gx, [ref]$gy, [ref]$gw, [ref]$gh, [ref]$dpi, [ref]$zoomed, [ref]$isHome)) {
+    $valid = [SidebarHost]::TryAntigravity([ref]$fg, [ref]$gx, [ref]$gy, [ref]$gw, [ref]$gh, [ref]$dpi, [ref]$zoomed, [ref]$isHome)
+    if (!$valid -or ($script:mode -eq 'home' -and !$isHome)) {
       if ($script:shown) {
         $w.Opacity = 0; $script:curAlpha = 0.0
         [void][SidebarHost]::ShowWindow($hwndSelf, 0)
@@ -220,7 +244,7 @@ $timer.Add_Tick({
     }
 
     $target = $script:opacity
-    if ($target -gt 0.32) {
+    if ($target -gt 0.34) {
       $pt = [SidebarHost+Pt]::new()
       if ([SidebarHost]::GetCursorPos([ref]$pt)) {
         if ($pt.X -ge $gx -and $pt.X -le ($gx + $sidePx) -and $pt.Y -ge $gy -and $pt.Y -le ($gy + $gh)) {

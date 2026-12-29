@@ -46,16 +46,44 @@ try {
   const fav2 = await call('app_studio_action', {action:'favorite', id:'preset-starry-coast'});
   assert.deepEqual(fav2.favorites, []);
 
-  // Sidebar overlay prefs & PNG cache sync (keep enabled:false during test so no GUI spawns)
-  const sbPref = await call('app_studio_action', {action:'sidebar', enabled:false, opacity:26, width:272});
+  // Sidebar overlay prefs (blur & mode) & PNG cache sync (keep enabled:false during test so no GUI spawns)
+  const sbPref = await call('app_studio_action', {action:'sidebar', enabled:false, opacity:26, width:272, blur:16, mode:'home'});
   assert.equal(sbPref.sidebarOpacity, 26);
   assert.equal(sbPref.sidebarWidth, 272);
+  assert.equal(sbPref.sidebarBlur, 16);
+  assert.equal(sbPref.sidebarMode, 'home');
   assert.equal(sbPref.sidebarVeil, false);
   const tinyPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
   const sbImg = await call('app_studio_action', {action:'sidebarImage', src:'assets/preset-live-lantern.svg', base64:tinyPng});
   assert.equal(sbImg.synced, true);
   const badImg = await client.callTool({name:'app_studio_action', arguments:{action:'sidebarImage', src:'assets/x.svg', base64:Buffer.from('not-png').toString('base64')}});
   assert.equal(badImg.isError, true);
+
+  // Studio generator SVG upload + rename + undo + shuffleNow + circadian + snapshot export/import
+  const sampleSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"><rect width="1600" height="900" fill="#07111a"/></svg>';
+  const genUp = await call('app_upload_direct', {title:'定制极夜', ext:'.svg', base64:Buffer.from(sampleSvg).toString('base64')});
+  assert.ok(genUp.asset.src.endsWith('.svg'));
+  const renamed = await call('app_studio_action', {action:'renameAsset', src:genUp.asset.src, title:'我的极夜作品'});
+  assert.equal(renamed.library.find(x => x.src === genUp.asset.src)?.title, '我的极夜作品');
+
+  const shCfg = await call('app_studio_action', {action:'shuffle', enabled:true, intervalMinutes:30, pool:'dark'});
+  assert.equal(shCfg.shuffle.enabled, true);
+  assert.equal(shCfg.shuffle.intervalMinutes, 30);
+  const shNow = await call('app_studio_action', {action:'shuffleNow', pool:'dark'});
+  assert.ok(shNow.pickedTitle && shNow.canUndo === true);
+  const beforeUndoSrc = shNow.darkTheme.wallpapers.home.src;
+  const undone = await call('app_studio_action', {action:'undo'});
+  assert.notEqual(undone.darkTheme.wallpapers.home.src, beforeUndoSrc);
+
+  const circRes = await call('app_studio_action', {action:'circadian', enabled:true, dayPresetId:'preset-cloud-sea', nightPresetId:'preset-starry-coast'});
+  assert.equal(circRes.circadian.enabled, true);
+  await call('app_studio_action', {action:'circadian', enabled:false});
+  await call('app_studio_action', {action:'shuffle', enabled:false});
+
+  const exported = await call('app_studio_action', {action:'exportSnapshot'});
+  assert.ok(JSON.parse(exported.snapshot).schema === 'wallpaper-studio-recipe/v2');
+  const imported = await call('app_studio_action', {action:'importSnapshot', snapshot:exported.snapshot});
+  assert.equal(imported.themeLabel, 'Wallpaper Studio');
 
   // GIF direct import must never write raw .gif into assets/
   const fakeGif = path.join(home, 'anim.gif');
@@ -105,7 +133,7 @@ try {
 
   const separate = await call('app_apply_preset',{presetId:presets.at(-1).id,syncGlobal:false,targetMode:'light'});
   assert.deepEqual(separate.darkTheme.wallpapers,afterPreset.darkTheme.wallpapers);
-  console.log('PASS: 80 presets, desktop colors, both theme files, opacity, translucent sidebar/cards, favorites, GIF guard, independent slots');
+  console.log('PASS: v2.0 (80 presets, frosted sidebar, generator SVG, rename, shuffle, circadian, undo, snapshot, GIF guard, independent slots)');
 } finally {
   await client.close();
   fs.rmSync(home,{recursive:true,force:true});

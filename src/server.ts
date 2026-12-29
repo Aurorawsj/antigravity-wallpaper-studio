@@ -430,7 +430,40 @@ function refreshDesktop(meta: StudioMeta, changeMode: boolean): string | undefin
   }
 }
 
-function saveStudioAndThemes(next: StudioMeta, changeMode = false): { meta: StudioMeta; warnings: string[]; writtenFiles: string[] } {
+const undoStack: StudioMeta[] = [];
+let lastUndoPushAt = 0;
+
+function pushUndoSnapshot(prev: StudioMeta | null, next: StudioMeta): void {
+  if (!prev) return;
+  const prevSig = JSON.stringify({
+    label: prev.themeLabel,
+    sync: prev.syncGlobal,
+    dw: prev.darkTheme.wallpapers,
+    lw: prev.lightTheme.wallpapers,
+    ds: prev.darkTheme.seeds,
+    ls: prev.lightTheme.seeds,
+  });
+  const nextSig = JSON.stringify({
+    label: next.themeLabel,
+    sync: next.syncGlobal,
+    dw: next.darkTheme.wallpapers,
+    lw: next.lightTheme.wallpapers,
+    ds: next.darkTheme.seeds,
+    ls: next.lightTheme.seeds,
+  });
+  if (prevSig === nextSig) return;
+  const now = Date.now();
+  const sameWallpaper =
+    prev.darkTheme.wallpapers?.home?.src === next.darkTheme.wallpapers?.home?.src &&
+    prev.darkTheme.wallpapers?.chat?.src === next.darkTheme.wallpapers?.chat?.src &&
+    prev.darkTheme.seeds.background === next.darkTheme.seeds.background;
+  if (sameWallpaper && now - lastUndoPushAt < 2500 && undoStack.length > 0) return;
+  undoStack.push(JSON.parse(JSON.stringify(prev)) as StudioMeta);
+  if (undoStack.length > 15) undoStack.shift();
+  lastUndoPushAt = now;
+}
+
+function saveStudioAndThemes(next: StudioMeta, changeMode = false, skipUndo = false): { meta: StudioMeta; warnings: string[]; writtenFiles: string[] } {
   ensureDirectories();
   const label = next.themeLabel.trim();
   if (!label) throw new Error('主题名称不能为空');
@@ -438,6 +471,7 @@ function saveStudioAndThemes(next: StudioMeta, changeMode = false): { meta: Stud
     throw new Error(`"${label}" 是内置保留主题名，请换一个自定义名称`);
   }
 
+  const prevMeta = skipUndo ? null : readJsonSafe<StudioMeta>(STUDIO_META_FILE);
   const darkSanitized = sanitizeTheme(next.darkTheme, 'dark', label, false);
   const lightInput = next.syncGlobal ? cloneThemeToMode(darkSanitized.theme, 'light', label) : next.lightTheme;
   const lightSanitized = sanitizeTheme(lightInput, 'light', label, false);
@@ -460,6 +494,7 @@ function saveStudioAndThemes(next: StudioMeta, changeMode = false): { meta: Stud
     lightTheme: lightSanitized.theme,
     updatedAt: new Date().toISOString(),
   };
+  if (!skipUndo) pushUndoSnapshot(prevMeta, meta);
   writeJsonAtomic(STUDIO_META_FILE, meta);
   const notice = refreshDesktop(meta, changeMode);
   if (notice) warnings.push(notice);
@@ -620,9 +655,9 @@ server.registerTool(
   {
     title: '壁纸工坊',
     description:
-      '打开 Antigravity 壁纸工坊交互界面：内置 80 套动静精选壁纸（34 张高清摄影 + 46 款动态与互动光影），一键全局切换桌面壁纸、上传本地图片、调节首页/对话与侧边栏透明度，支持搜索、收藏与侧栏壁纸融合。',
+      '打开 Antigravity 壁纸工坊 v2.0 交互界面：内置 80 套动静与互动壁纸 + 无限创意动态壁纸生成器 + 照片柔焦滤镜工坊 + 侧栏毛玻璃透显 + 昼夜节律与定时轮播 + 一键氛围配方。',
     inputSchema: {
-      initialTab: z.enum(['gallery', 'customize', 'upload']).optional(),
+      initialTab: z.enum(['gallery', 'create', 'customize', 'upload']).optional(),
       mode: z.enum(['dark', 'light']).optional(),
     },
     _meta: {
@@ -938,6 +973,44 @@ function preserveSurfaceTranslucency(target: ThemeSeeds, prev: ThemeSeeds): void
   }
 }
 
+function applyPresetInternal(
+  presetId: string,
+  opts: { applyPalette?: boolean; syncGlobal?: boolean; targetMode?: ThemeMode; skipUndo?: boolean } = {},
+) {
+  const preset = CURATED_PRESETS.find((p) => p.id === presetId);
+  if (!preset) throw new Error(`未找到预设：${presetId}`);
+  const meta = loadStudioMeta();
+  const useGlobal = opts.syncGlobal !== undefined ? opts.syncGlobal : meta.syncGlobal;
+  meta.syncGlobal = useGlobal;
+  const applyPalette = opts.applyPalette !== false;
+
+  if (useGlobal) {
+    const darkBuilt = buildThemeFromPreset(preset, meta.themeLabel, 'dark');
+    const lightBuilt = buildThemeFromPreset(preset, meta.themeLabel, 'light');
+    if (!applyPalette) {
+      darkBuilt.seeds = { ...meta.darkTheme.seeds };
+      lightBuilt.seeds = { ...meta.lightTheme.seeds };
+    } else {
+      preserveSurfaceTranslucency(darkBuilt.seeds, meta.darkTheme.seeds);
+      preserveSurfaceTranslucency(lightBuilt.seeds, meta.lightTheme.seeds);
+    }
+    meta.darkTheme = darkBuilt;
+    meta.lightTheme = lightBuilt;
+  } else {
+    const mode: ThemeMode = opts.targetMode || preset.mode;
+    const built = buildThemeFromPreset(preset, meta.themeLabel, mode);
+    const prevSeeds = mode === 'dark' ? meta.darkTheme.seeds : meta.lightTheme.seeds;
+    if (!applyPalette) {
+      built.seeds = { ...prevSeeds };
+    } else {
+      preserveSurfaceTranslucency(built.seeds, prevSeeds);
+    }
+    if (mode === 'dark') meta.darkTheme = built;
+    else meta.lightTheme = built;
+  }
+  return { preset, result: saveStudioAndThemes(meta, true, Boolean(opts.skipUndo)) };
+}
+
 server.registerTool(
   'app_apply_preset',
   {
@@ -952,39 +1025,7 @@ server.registerTool(
   },
   async ({ presetId, applyPalette = true, syncGlobal, targetMode }) => {
     try {
-      const preset = CURATED_PRESETS.find((p) => p.id === presetId);
-      if (!preset) throw new Error(`未找到预设：${presetId}`);
-      const meta = loadStudioMeta();
-      const useGlobal = syncGlobal !== undefined ? syncGlobal : meta.syncGlobal;
-      meta.syncGlobal = useGlobal;
-
-      if (useGlobal) {
-        // Apply immediately to BOTH dark and light slots so desktop updates 100% instantly regardless of OS/App mode!
-        const darkBuilt = buildThemeFromPreset(preset, meta.themeLabel, 'dark');
-        const lightBuilt = buildThemeFromPreset(preset, meta.themeLabel, 'light');
-        if (!applyPalette) {
-          darkBuilt.seeds = { ...meta.darkTheme.seeds };
-          lightBuilt.seeds = { ...meta.lightTheme.seeds };
-        } else {
-          preserveSurfaceTranslucency(darkBuilt.seeds, meta.darkTheme.seeds);
-          preserveSurfaceTranslucency(lightBuilt.seeds, meta.lightTheme.seeds);
-        }
-        meta.darkTheme = darkBuilt;
-        meta.lightTheme = lightBuilt;
-      } else {
-        const mode: ThemeMode = targetMode || preset.mode;
-        const built = buildThemeFromPreset(preset, meta.themeLabel, mode);
-        const prevSeeds = mode === 'dark' ? meta.darkTheme.seeds : meta.lightTheme.seeds;
-        if (!applyPalette) {
-          built.seeds = { ...prevSeeds };
-        } else {
-          preserveSurfaceTranslucency(built.seeds, prevSeeds);
-        }
-        if (mode === 'dark') meta.darkTheme = built;
-        else meta.lightTheme = built;
-      }
-
-      const result = saveStudioAndThemes(meta, true);
+      const { preset, result } = applyPresetInternal(presetId, { applyPalette, syncGlobal, targetMode });
       return {
         content: [{ type: 'text', text: `已应用「${preset.title}」` }],
         structuredContent: { ...getFullStatePayload(), warnings: result.warnings },
@@ -1031,15 +1072,164 @@ const sidebarCacheMeta=path.join(DATA_DIR,'sidebar-wallpaper.meta.json');
 let restoring=false;
 let sidebarRev=1;
 
+interface ShuffleConfig {
+  enabled: boolean;
+  intervalMinutes: number;
+  pool: 'all' | 'favorites' | 'dark' | 'light' | 'custom';
+  lastSwitchedAt?: number;
+}
+
+interface CircadianConfig {
+  enabled: boolean;
+  dayPresetId: string;
+  nightPresetId: string;
+  dayStartHour: number;
+  nightStartHour: number;
+  lastSlot?: 'day' | 'night';
+}
+
 interface StoredPrefs {
   autoCheck?: boolean;
   sidebarVeil?: boolean;
   sidebarOpacity?: number;
   sidebarWidth?: number;
+  sidebarBlur?: number;
+  sidebarMode?: 'always' | 'home';
+  shuffle?: Partial<ShuffleConfig>;
+  circadian?: Partial<CircadianConfig>;
 }
+
+const DEFAULT_SHUFFLE: ShuffleConfig = {
+  enabled: false,
+  intervalMinutes: 60,
+  pool: 'all',
+};
+
+const DEFAULT_CIRCADIAN: CircadianConfig = {
+  enabled: false,
+  dayPresetId: 'preset-cloud-sea',
+  nightPresetId: 'preset-starry-coast',
+  dayStartHour: 7,
+  nightStartHour: 19,
+};
 
 function readStoredPrefs(): StoredPrefs {
   return readJsonSafe<StoredPrefs>(prefsFile) || {};
+}
+
+function getShuffleConfig(p = readStoredPrefs()): ShuffleConfig {
+  const s = p.shuffle || {};
+  const allowedIntervals = [15, 30, 60, 180, 1440];
+  const allowedPools = ['all', 'favorites', 'dark', 'light', 'custom'] as const;
+  return {
+    enabled: Boolean(s.enabled),
+    intervalMinutes: allowedIntervals.includes(Number(s.intervalMinutes)) ? Number(s.intervalMinutes) : 60,
+    pool: allowedPools.includes(s.pool as ShuffleConfig['pool']) ? (s.pool as ShuffleConfig['pool']) : 'all',
+    lastSwitchedAt: typeof s.lastSwitchedAt === 'number' ? s.lastSwitchedAt : undefined,
+  };
+}
+
+function getCircadianConfig(p = readStoredPrefs()): CircadianConfig {
+  const c = p.circadian || {};
+  const validPreset = (id: unknown, fb: string) =>
+    typeof id === 'string' && CURATED_PRESETS.some((x) => x.id === id) ? id : fb;
+  return {
+    enabled: Boolean(c.enabled),
+    dayPresetId: validPreset(c.dayPresetId, DEFAULT_CIRCADIAN.dayPresetId),
+    nightPresetId: validPreset(c.nightPresetId, DEFAULT_CIRCADIAN.nightPresetId),
+    dayStartHour: typeof c.dayStartHour === 'number' ? Math.max(4, Math.min(12, Math.round(c.dayStartHour))) : 7,
+    nightStartHour: typeof c.nightStartHour === 'number' ? Math.max(15, Math.min(23, Math.round(c.nightStartHour))) : 19,
+    lastSlot: c.lastSlot === 'day' || c.lastSlot === 'night' ? c.lastSlot : undefined,
+  };
+}
+
+function pickAndApplyShuffle(poolOverride?: ShuffleConfig['pool']): { title: string; warnings: string[] } {
+  const curPrefs = readStoredPrefs();
+  const cfg = getShuffleConfig(curPrefs);
+  const pool = poolOverride || cfg.pool;
+  const meta = loadStudioMeta();
+  const currentSrc = getActiveWallpaperSrc(meta);
+  const favs = new Set(readFavorites());
+  const customAssets = loadLibrary().filter((a) => !a.builtin);
+
+  type Candidate = { kind: 'preset'; id: string; src: string; title: string } | { kind: 'custom'; src: string; title: string };
+  let candidates: Candidate[] = [];
+  if (pool === 'custom') {
+    candidates = customAssets.map((a) => ({ kind: 'custom', src: a.src, title: a.title }));
+  } else if (pool === 'favorites') {
+    for (const p of CURATED_PRESETS) if (favs.has(p.id)) candidates.push({ kind: 'preset', id: p.id, src: p.src, title: p.title });
+    for (const a of customAssets) if (favs.has(a.src)) candidates.push({ kind: 'custom', src: a.src, title: a.title });
+  } else if (pool === 'dark' || pool === 'light') {
+    candidates = CURATED_PRESETS.filter((p) => p.mode === pool).map((p) => ({ kind: 'preset', id: p.id, src: p.src, title: p.title }));
+  } else {
+    candidates = CURATED_PRESETS.map((p) => ({ kind: 'preset', id: p.id, src: p.src, title: p.title }));
+  }
+
+  if (candidates.length === 0) {
+    candidates = CURATED_PRESETS.map((p) => ({ kind: 'preset', id: p.id, src: p.src, title: p.title }));
+  }
+  const filtered = candidates.filter((c) => c.src !== currentSrc);
+  const list = filtered.length > 0 ? filtered : candidates;
+  const chosen = list[Math.floor(Math.random() * list.length)];
+
+  let warnings: string[] = [];
+  if (chosen.kind === 'preset') {
+    warnings = applyPresetInternal(chosen.id, { applyPalette: true, syncGlobal: meta.syncGlobal }).result.warnings;
+  } else {
+    const nextMeta = loadStudioMeta();
+    const homeOp = nextMeta.darkTheme.wallpapers?.home?.opacity ?? 0.92;
+    const chatOp = nextMeta.darkTheme.wallpapers?.chat?.opacity ?? 0.18;
+    nextMeta.darkTheme = {
+      ...nextMeta.darkTheme,
+      wallpapers: {
+        ...nextMeta.darkTheme.wallpapers,
+        home: { src: chosen.src, rendering: 'auto', opacity: homeOp },
+        chat: { src: chosen.src, rendering: 'auto', opacity: chatOp },
+      },
+    };
+    if (!nextMeta.syncGlobal) {
+      nextMeta.lightTheme = {
+        ...nextMeta.lightTheme,
+        wallpapers: {
+          ...nextMeta.lightTheme.wallpapers,
+          home: { src: chosen.src, rendering: 'auto', opacity: homeOp },
+          chat: { src: chosen.src, rendering: 'auto', opacity: chatOp },
+        },
+      };
+    }
+    warnings = saveStudioAndThemes(nextMeta, false).warnings;
+  }
+  writeJsonAtomic(prefsFile, {
+    ...curPrefs,
+    shuffle: { ...cfg, lastSwitchedAt: Date.now() },
+  });
+  return { title: chosen.title, warnings };
+}
+
+function tickAutomation(forceCircadian = false): void {
+  try {
+    const prefs = readStoredPrefs();
+    const circ = getCircadianConfig(prefs);
+    if (circ.enabled) {
+      const hour = new Date().getHours();
+      const slot: 'day' | 'night' = hour >= circ.dayStartHour && hour < circ.nightStartHour ? 'day' : 'night';
+      if (forceCircadian || circ.lastSlot !== slot) {
+        const targetId = slot === 'day' ? circ.dayPresetId : circ.nightPresetId;
+        applyPresetInternal(targetId, { applyPalette: true, skipUndo: !forceCircadian });
+        writeJsonAtomic(prefsFile, { ...readStoredPrefs(), circadian: { ...circ, lastSlot: slot } });
+      }
+      return;
+    }
+    const sh = getShuffleConfig(prefs);
+    if (sh.enabled) {
+      const elapsed = Date.now() - (sh.lastSwitchedAt || 0);
+      if (elapsed >= sh.intervalMinutes * 60_000) {
+        pickAndApplyShuffle(sh.pool);
+      }
+    }
+  } catch {
+    // never crash background scheduler
+  }
 }
 
 function readFavorites(): string[] {
@@ -1057,8 +1247,10 @@ function syncSidebarOverlay(meta?: StudioMeta): void {
   if (process.platform !== 'win32') return;
   const p = readStoredPrefs();
   const enabled = Boolean(p.sidebarVeil);
-  const opacity = typeof p.sidebarOpacity === 'number' ? Math.max(0, Math.min(60, Math.round(p.sidebarOpacity))) : 22;
+  const opacity = typeof p.sidebarOpacity === 'number' ? Math.max(0, Math.min(60, Math.round(p.sidebarOpacity))) : 24;
   const width = typeof p.sidebarWidth === 'number' ? Math.max(160, Math.min(440, Math.round(p.sidebarWidth))) : 260;
+  const blur = typeof p.sidebarBlur === 'number' ? Math.max(0, Math.min(28, Math.round(p.sidebarBlur))) : 12;
+  const mode: 'always' | 'home' = p.sidebarMode === 'home' ? 'home' : 'always';
   const src = getActiveWallpaperSrc(meta);
   const resolved = src ? resolveContainedAssetPath(src) : null;
   const imagePath = resolved && fs.existsSync(resolved.absPath) ? resolved.absPath : '';
@@ -1068,6 +1260,8 @@ function syncSidebarOverlay(meta?: StudioMeta): void {
     enabled: enabled && opacity > 0 && Boolean(imagePath || fallbackPath),
     opacity: opacity / 100,
     width,
+    blur,
+    mode,
     imagePath,
     fallbackPath,
     revision: ++sidebarRev,
@@ -1077,8 +1271,10 @@ function syncSidebarOverlay(meta?: StudioMeta): void {
 function preferences(){
  const p=readStoredPrefs();
  const [alpha,reading]=fs.existsSync(path.join(DATA_DIR,'live-window'))?fs.readFileSync(path.join(DATA_DIR,'live-window'),'utf8').split(',').map(Number):[60,18];
- const sidebarOpacity = typeof p.sidebarOpacity === 'number' ? Math.max(0, Math.min(60, Math.round(p.sidebarOpacity))) : 22;
+ const sidebarOpacity = typeof p.sidebarOpacity === 'number' ? Math.max(0, Math.min(60, Math.round(p.sidebarOpacity))) : 24;
  const sidebarWidth = typeof p.sidebarWidth === 'number' ? Math.max(160, Math.min(440, Math.round(p.sidebarWidth))) : 260;
+ const sidebarBlur = typeof p.sidebarBlur === 'number' ? Math.max(0, Math.min(28, Math.round(p.sidebarBlur))) : 12;
+ const sidebarMode: 'always' | 'home' = p.sidebarMode === 'home' ? 'home' : 'always';
  const sidebarVeil = Boolean(p.sidebarVeil) && sidebarOpacity > 0;
  return {
    alpha, reading,
@@ -1091,6 +1287,11 @@ function preferences(){
    sidebarVeil,
    sidebarOpacity,
    sidebarWidth,
+   sidebarBlur,
+   sidebarMode,
+   shuffle: getShuffleConfig(p),
+   circadian: getCircadianConfig(p),
+   canUndo: undoStack.length > 0,
    windows: process.platform === 'win32',
  };
 }
@@ -1101,16 +1302,29 @@ server.registerTool('app_studio_action',{
    alpha:z.number().int().min(5).max(90).optional(),
    reading:z.number().int().min(5).max(50).optional(),
    order:z.array(z.string().max(24)).max(50).optional(),
-   action:z.enum(['sort','status','live','stopLive','liveOptions','style','engine','preview','import','still','clip','pan','nativePreview','desktop','check','update','home','auto','favorite','sidebar','sidebarImage']),
+   action:z.enum([
+     'sort','status','live','stopLive','liveOptions','style','engine','preview','import','still','clip','pan','nativePreview','desktop','check','update','home','auto',
+     'favorite','sidebar','sidebarImage','shuffle','shuffleNow','circadian','undo','renameAsset','exportSnapshot','importSnapshot',
+   ]),
    id:z.string().max(160).optional(),
    enabled:z.boolean().optional(),
    opacity:z.number().min(0).max(60).optional(),
    width:z.number().int().min(160).max(440).optional(),
+   blur:z.number().int().min(0).max(28).optional(),
+   mode:z.enum(['always','home']).optional(),
    src:z.string().max(200).optional(),
+   title:z.string().max(80).optional(),
    base64:z.string().optional(),
+   intervalMinutes:z.number().int().optional(),
+   pool:z.enum(['all','favorites','dark','light','custom']).optional(),
+   dayPresetId:z.string().max(80).optional(),
+   nightPresetId:z.string().max(80).optional(),
+   dayStartHour:z.number().int().min(4).max(12).optional(),
+   nightStartHour:z.number().int().min(15).max(23).optional(),
+   snapshot:z.string().max(120000).optional(),
  },
  _meta:{ui:{visibility:['app']}}
-},async ({action,id,enabled,alpha,reading,order,opacity,width,src,base64})=>{
+},async ({action,id,enabled,alpha,reading,order,opacity,width,blur,mode,src,title,base64,intervalMinutes,pool,dayPresetId,nightPresetId,dayStartHour,nightStartHour,snapshot})=>{
  try{
   let result:Record<string,unknown>={};
   if(action==='sort'){
@@ -1130,6 +1344,8 @@ server.registerTool('app_studio_action',{
       ...(enabled!==undefined?{sidebarVeil:!!enabled}:{}),
       ...(opacity!==undefined?{sidebarOpacity:Math.max(0,Math.min(60,Math.round(opacity)))}:{}),
       ...(width!==undefined?{sidebarWidth:Math.max(160,Math.min(440,Math.round(width)))}:{}),
+      ...(blur!==undefined?{sidebarBlur:Math.max(0,Math.min(28,Math.round(blur)))}:{}),
+      ...(mode!==undefined?{sidebarMode:mode}:{}),
     };
     if(opacity!==undefined && opacity===0)next.sidebarVeil=false;
     writeJsonAtomic(prefsFile,next);
@@ -1147,6 +1363,98 @@ server.registerTool('app_studio_action',{
     writeJsonAtomic(sidebarCacheMeta,{src,updatedAt:new Date().toISOString()});
     syncSidebarOverlay();
     result={synced:true};
+  } else if(action==='shuffle'){
+    const cur=readStoredPrefs();
+    const prev=getShuffleConfig(cur);
+    const nextShuffle:ShuffleConfig={
+      ...prev,
+      ...(enabled!==undefined?{enabled:!!enabled}:{}),
+      ...(intervalMinutes!==undefined?{intervalMinutes}:{}),
+      ...(pool!==undefined?{pool}:{}),
+      ...(enabled?{lastSwitchedAt:Date.now()}:{}),
+    };
+    writeJsonAtomic(prefsFile,{...cur,shuffle:nextShuffle});
+    result=preferences();
+  } else if(action==='shuffleNow'){
+    const picked=pickAndApplyShuffle(pool);
+    result={...getFullStatePayload(),pickedTitle:picked.title,warnings:picked.warnings};
+  } else if(action==='circadian'){
+    const cur=readStoredPrefs();
+    const prev=getCircadianConfig(cur);
+    const nextCirc:CircadianConfig={
+      ...prev,
+      ...(enabled!==undefined?{enabled:!!enabled}:{}),
+      ...(dayPresetId!==undefined?{dayPresetId}:{}),
+      ...(nightPresetId!==undefined?{nightPresetId}:{}),
+      ...(dayStartHour!==undefined?{dayStartHour}:{}),
+      ...(nightStartHour!==undefined?{nightStartHour}:{}),
+    };
+    delete nextCirc.lastSlot;
+    writeJsonAtomic(prefsFile,{...cur,circadian:nextCirc});
+    if(nextCirc.enabled)tickAutomation(true);
+    result=getFullStatePayload();
+  } else if(action==='undo'){
+    const prev=undoStack.pop();
+    if(!prev)throw Error('没有可撤销的历史记录');
+    const saved=saveStudioAndThemes(prev,true,true);
+    result={...getFullStatePayload(),warnings:saved.warnings};
+  } else if(action==='renameAsset'){
+    if(!src||!title?.trim())throw Error('名称不能为空');
+    const clean=title.trim().slice(0,40);
+    const existing=readJsonSafe<LibraryAsset[]>(LIBRARY_FILE)||[];
+    const idx=existing.findIndex(x=>x.src===src && !x.builtin);
+    if(idx===-1)throw Error('仅支持重命名自定义或生成的壁纸');
+    existing[idx]={...existing[idx],title:clean};
+    writeJsonAtomic(LIBRARY_FILE,existing);
+    result={library:loadLibrary()};
+  } else if(action==='exportSnapshot'){
+    const meta=loadStudioMeta();
+    const payload={
+      schema:'wallpaper-studio-recipe/v2',
+      version:STUDIO_VERSION,
+      exportedAt:new Date().toISOString(),
+      themeLabel:meta.themeLabel,
+      syncGlobal:meta.syncGlobal,
+      darkTheme:meta.darkTheme,
+      lightTheme:meta.lightTheme,
+      favorites:readFavorites(),
+      filterOrder:normalizeOrder(readJsonSafe<unknown>(orderFile)),
+      prefs:readStoredPrefs(),
+    };
+    result={snapshot:JSON.stringify(payload,null,2)};
+  } else if(action==='importSnapshot'){
+    if(!snapshot)throw Error('请粘贴有效的配方 JSON');
+    const parsed=JSON.parse(snapshot) as Record<string,unknown>;
+    if(parsed.schema!=='wallpaper-studio-recipe/v2'||!parsed.darkTheme||!parsed.lightTheme){
+      throw Error('配方格式无效（需为 Wallpaper Studio v2 配方）');
+    }
+    if(Array.isArray(parsed.favorites)){
+      writeJsonAtomic(favFile,parsed.favorites.filter((x):x is string=>typeof x==='string').slice(0,200));
+    }
+    if(Array.isArray(parsed.filterOrder)){
+      writeJsonAtomic(orderFile,normalizeOrder(parsed.filterOrder));
+    }
+    if(parsed.prefs && typeof parsed.prefs==='object'){
+      const pr=parsed.prefs as StoredPrefs;
+      const cur=readStoredPrefs();
+      writeJsonAtomic(prefsFile,{
+        ...cur,
+        ...(typeof pr.sidebarOpacity==='number'?{sidebarOpacity:Math.max(0,Math.min(60,Math.round(pr.sidebarOpacity)))}:{}),
+        ...(typeof pr.sidebarWidth==='number'?{sidebarWidth:Math.max(160,Math.min(440,Math.round(pr.sidebarWidth)))}:{}),
+        ...(typeof pr.sidebarBlur==='number'?{sidebarBlur:Math.max(0,Math.min(28,Math.round(pr.sidebarBlur)))}:{}),
+        ...(pr.sidebarMode==='home'||pr.sidebarMode==='always'?{sidebarMode:pr.sidebarMode}:{}),
+      });
+    }
+    const saved=saveStudioAndThemes({
+      themeLabel:typeof parsed.themeLabel==='string'&&!isReservedLabel(parsed.themeLabel)?parsed.themeLabel:DEFAULT_THEME_LABEL,
+      syncGlobal:parsed.syncGlobal!==undefined?Boolean(parsed.syncGlobal):true,
+      darkEnabled:true,
+      lightEnabled:true,
+      darkTheme:parsed.darkTheme as AntigravityTheme,
+      lightTheme:parsed.lightTheme as AntigravityTheme,
+      updatedAt:new Date().toISOString(),
+    },true);
+    result={...getFullStatePayload(),warnings:saved.warnings};
   } else if(action==='status')result=preferences();
   else if(action==='stopLive'){fs.rmSync(selectedFile,{force:true});await live(PLUGIN_ROOT,DATA_DIR);result={linked:false}}
   else if(action==='liveOptions'){
@@ -1196,6 +1504,9 @@ async function main() {
   const meta = loadStudioMeta();
   if(prefs.sidebarVeil)syncSidebarOverlay(meta);
   loadLibrary();
+  tickAutomation(false);
+  const autoTimer = setInterval(() => tickAutomation(false), 60_000);
+  autoTimer.unref();
   const transport = new StdioServerTransport();
   await server.connect(transport);
   const selected=readJsonSafe<{id:string}>(selectedFile);

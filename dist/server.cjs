@@ -7412,8 +7412,8 @@ $mask = [Windows.Media.LinearGradientBrush]::new()
 $mask.StartPoint = [Windows.Point]::new(0, 0)
 $mask.EndPoint = [Windows.Point]::new(1, 0)
 $mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(255, 255, 255, 255), 0.0))
-$mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(255, 255, 255, 255), 0.85))
-$mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(110, 255, 255, 255), 0.95))
+$mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(255, 255, 255, 255), 0.84))
+$mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(115, 255, 255, 255), 0.94))
 $mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(0, 255, 255, 255), 1.0))
 $clip.OpacityMask = $mask
 
@@ -7425,10 +7425,15 @@ $frame.ClipToBounds = $true
 [Windows.Controls.Canvas]::SetLeft($frame, 0)
 [Windows.Controls.Canvas]::SetTop($frame, 0)
 
+$blurEffect = [Windows.Media.Effects.BlurEffect]::new()
+$blurEffect.Radius = 12
+$blurEffect.RenderingBias = [Windows.Media.Effects.RenderingBias]::Performance
+
 $img = [Windows.Controls.Image]::new()
 $img.Stretch = 'UniformToFill'
 $img.HorizontalAlignment = 'Center'
 $img.VerticalAlignment = 'Center'
+$img.Effect = $blurEffect
 [Windows.Media.RenderOptions]::SetBitmapScalingMode($img, [Windows.Media.BitmapScalingMode]::HighQuality)
 
 [void]$frame.Children.Add($img)
@@ -7463,11 +7468,13 @@ function Load-BitmapSafe([string]$path) {
 $script:lastTick = [DateTime]::MinValue
 $script:lastImageKey = ''
 $script:enabled = $false
-$script:opacity = 0.22
+$script:opacity = 0.24
 $script:widthDip = 260
+$script:blurRadius = 12.0
+$script:mode = 'always'
 $script:hasImage = $false
 $script:shown = $false
-$script:lx = -99999; $script:ly = -99999; $script:lw = -1; $script:lh = -1; $script:lfw = -1; $script:lzoom = $false
+$script:lx = -99999; $script:ly = -99999; $script:lw = -1; $script:lh = -1; $script:lfw = -1; $script:lzoom = $false; $script:lblur = -1.0
 $script:curAlpha = 0.0
 $script:pollCounter = 0
 
@@ -7485,6 +7492,22 @@ function Reload-State {
     $wd = [int]$cfg.width
     if ($wd -lt 160) { $wd = 260 }
     $script:widthDip = [Math]::Max(160, [Math]::Min(440, $wd))
+    $br = if ($null -ne $cfg.blur) { [double]$cfg.blur } else { 12.0 }
+    $script:blurRadius = [Math]::Max(0.0, [Math]::Min(28.0, $br))
+    $script:mode = if ($cfg.mode -eq 'home') { 'home' } else { 'always' }
+
+    if ([Math]::Abs($script:blurRadius - $script:lblur) -gt 0.2) {
+      $script:lblur = $script:blurRadius
+      if ($script:blurRadius -le 0.5) {
+        $img.Effect = $null
+        $img.Margin = [Windows.Thickness]::new(0)
+      } else {
+        $blurEffect.Radius = $script:blurRadius
+        $img.Effect = $blurEffect
+        $pad = -[Math]::Ceiling($script:blurRadius * 1.15)
+        $img.Margin = [Windows.Thickness]::new($pad)
+      }
+    }
 
     $imgPath = [string]$cfg.imagePath
     $fbPath = [string]$cfg.fallbackPath
@@ -7532,7 +7555,8 @@ $timer.Add_Tick({
 
     $fg = [IntPtr]::Zero
     $gx = 0; $gy = 0; $gw = 0; $gh = 0; $dpi = 1.0; $zoomed = $false; $isHome = $false
-    if (![SidebarHost]::TryAntigravity([ref]$fg, [ref]$gx, [ref]$gy, [ref]$gw, [ref]$gh, [ref]$dpi, [ref]$zoomed, [ref]$isHome)) {
+    $valid = [SidebarHost]::TryAntigravity([ref]$fg, [ref]$gx, [ref]$gy, [ref]$gw, [ref]$gh, [ref]$dpi, [ref]$zoomed, [ref]$isHome)
+    if (!$valid -or ($script:mode -eq 'home' -and !$isHome)) {
       if ($script:shown) {
         $w.Opacity = 0; $script:curAlpha = 0.0
         [void][SidebarHost]::ShowWindow($hwndSelf, 0)
@@ -7559,7 +7583,7 @@ $timer.Add_Tick({
     }
 
     $target = $script:opacity
-    if ($target -gt 0.32) {
+    if ($target -gt 0.34) {
       $pt = [SidebarHost+Pt]::new()
       if ([SidebarHost]::GetCursorPos([ref]$pt)) {
         if ($pt.X -ge $gx -and $pt.X -le ($gx + $sidePx) -and $pt.Y -ge $gy -and $pt.Y -le ($gy + $gh)) {
@@ -8238,7 +8262,7 @@ function unzipSync(data, opts) {
 }
 
 // package.json
-var version = "1.5.0";
+var version = "2.0.0";
 
 // src/update.ts
 var repo = "https://github.com/Aurorawsj/antigravity-wallpaper-studio";
@@ -38511,99 +38535,99 @@ var DEFS = [
   {
     id: "preset-anim-sage-breeze",
     title: "\u7AF9\u6D77\u8424\u5149",
-    subtitle: "\u7AF9\u6D77\u8424\u5149 \xB7 \u52A8\u6001\u63D2\u753B",
-    mode: "light",
+    subtitle: "\u82CD\u7AF9\u70DF\u5C9A\u4E0E\u591C\u6797\u6D41\u8424",
+    mode: "dark",
     category: "zen",
     animated: true,
     src: "assets/preset-anim-sage-breeze.svg",
-    op: [0.96, 0.28],
-    swatch: ["#f5f7f4", "#3b6249", "#b7d1be"],
-    seeds: lightPalette("#f5f7f4", "#ecf1ec", "#1a241d", "#385e46", "#2a4d37")
+    op: [0.96, 0.22],
+    swatch: ["#081b1d", "#94c97d", "#193b39"],
+    seeds: darkPalette("#071314", "#050d0e", "#0f2021", "#edf4ef", "#a3d98f", "#071314", "#b7e8a9")
   },
-  // ======================== 东方国风与极简建筑 · ZEN & ARCHITECTURAL LIGHT (12) ========================
+  // ======================== 东方国风与极简建筑 · ZEN & ARCHITECTURAL (9) ========================
   {
     id: "preset-anim-qinglv-ink",
     title: "\u6F13\u6C5F\u5E06\u5F71",
-    subtitle: "\u6F13\u6C5F\u5E06\u5F71 \xB7 \u52A8\u6001\u63D2\u753B",
+    subtitle: "\u5B8B\u4EE3\u9752\u7EFF\u5C71\u6C34\u4E0E\u70DF\u96E8\u8F7B\u821F",
     mode: "light",
     category: "zen",
     animated: true,
     src: "assets/preset-anim-qinglv-ink.svg",
     op: [0.95, 0.26],
-    swatch: ["#f6f8f4", "#3c6e68", "#eab676"],
-    seeds: lightPalette("#f6f8f4", "#ecf2ed", "#1a2623", "#356660", "#27524c")
+    swatch: ["#e9f0ec", "#2f6460", "#c48358"],
+    seeds: lightPalette("#f2f6f3", "#e8efe9", "#1a2623", "#2e5e59", "#234c47")
   },
   {
     id: "preset-anim-dunhuang-sand",
     title: "\u5927\u6F20\u98DE\u5929",
-    subtitle: "\u5927\u6F20\u98DE\u5929 \xB7 \u52A8\u6001\u63D2\u753B",
-    mode: "light",
+    subtitle: "\u6566\u714C\u5CA9\u5F69\u66AE\u8272\u4E0E\u91D1\u7802\u4E1D\u5E26",
+    mode: "dark",
     category: "zen",
     animated: true,
     src: "assets/preset-anim-dunhuang-sand.svg",
-    op: [0.95, 0.26],
-    swatch: ["#faf5ef", "#a65e32", "#e4b38c"],
-    seeds: lightPalette("#faf5ef", "#f3eadf", "#261d17", "#9e562b", "#80431d")
+    op: [0.95, 0.22],
+    swatch: ["#1e1017", "#e5b86e", "#7d443e"],
+    seeds: darkPalette("#160c11", "#10080c", "#24141a", "#f7efe8", "#e5b86e", "#1a0e09", "#f2cf94")
   },
   {
     id: "preset-anim-ink-wash",
     title: "\u6A31\u6620\u6731\u5854",
-    subtitle: "\u6A31\u6620\u6731\u5854 \xB7 \u52A8\u6001\u63D2\u753B",
-    mode: "light",
+    subtitle: "\u66AE\u7D2B\u70DF\u5C9A\u3001\u5B64\u5854\u4E0E\u591C\u6A31\u5FAE\u843D",
+    mode: "dark",
     category: "zen",
     animated: true,
     src: "assets/preset-anim-ink-wash.svg",
-    op: [0.96, 0.28],
-    swatch: ["#f7f6f2", "#374151", "#94a3b8"],
-    seeds: lightPalette("#f7f6f2", "#efeee8", "#1c2026", "#374151", "#1f2937")
+    op: [0.96, 0.22],
+    swatch: ["#1a1120", "#f1b7c3", "#613c52"],
+    seeds: darkPalette("#140d18", "#0e0911", "#221728", "#f5eef2", "#eab0be", "#190f18", "#f5c7d2")
   },
   {
     id: "preset-anim-porcelain-mist",
     title: "\u6C5F\u5357\u706F\u5E02",
-    subtitle: "\u6C5F\u5357\u706F\u5E02 \xB7 \u52A8\u6001\u63D2\u753B",
-    mode: "light",
+    subtitle: "\u6C34\u58A8\u9EDB\u74E6\u3001\u5B64\u6708\u4E0E\u6D6E\u7A7A\u706F\u706B",
+    mode: "dark",
     category: "zen",
     animated: true,
     src: "assets/preset-anim-porcelain-mist.svg",
-    op: [0.96, 0.28],
-    swatch: ["#f6f5f0", "#365854", "#d9cbb8"],
-    seeds: lightPalette("#f6f5f0", "#efeee8", "#1e2423", "#365854", "#2a4a46")
+    op: [0.96, 0.22],
+    swatch: ["#0b1426", "#f2b866", "#29324b"],
+    seeds: darkPalette("#0a111f", "#070c17", "#131d31", "#eff2f7", "#f0ba6d", "#140f08", "#f7d196")
   },
   {
     id: "preset-anim-zen-ripples",
     title: "\u9526\u9CA4\u8377\u5858",
-    subtitle: "\u9526\u9CA4\u8377\u5858 \xB7 \u52A8\u6001\u63D2\u753B",
-    mode: "light",
+    subtitle: "\u58A8\u9752\u83B2\u53F6\u3001\u6C34\u6CE2\u6D9F\u6F2A\u4E0E\u6731\u9CA4",
+    mode: "dark",
     category: "zen",
     animated: true,
     src: "assets/preset-anim-zen-ripples.svg",
-    op: [0.96, 0.28],
-    swatch: ["#f5f7f8", "#355266", "#b8cbd6"],
-    seeds: lightPalette("#f5f7f8", "#edf1f3", "#192229", "#355266", "#284559")
+    op: [0.96, 0.22],
+    swatch: ["#081e23", "#e88362", "#194f50"],
+    seeds: darkPalette("#06171b", "#041013", "#0d252a", "#edf5f5", "#eb9072", "#180d0a", "#8fd6cf")
   },
   {
     id: "preset-anim-window-sunlight",
     title: "\u6D77\u4E0A\u660E\u706F",
-    subtitle: "\u6D77\u4E0A\u660E\u706F \xB7 \u52A8\u6001\u63D2\u753B",
-    mode: "light",
+    subtitle: "\u6D77\u96FE\u84DD\u591C\u4E0E\u65CB\u8F6C\u7425\u73C0\u706F\u5854\u5149\u675F",
+    mode: "dark",
     category: "zen",
     animated: true,
     src: "assets/preset-anim-window-sunlight.svg",
-    op: [0.96, 0.28],
-    swatch: ["#f6f4ee", "#6e5d46", "#e8e2d5"],
-    seeds: lightPalette("#f6f4ee", "#ede9df", "#221f1a", "#66553e", "#52432f")
+    op: [0.96, 0.22],
+    swatch: ["#0c1e31", "#f3d489", "#2d5773"],
+    seeds: darkPalette("#091624", "#06101b", "#122438", "#eef3f8", "#f0cf80", "#161108", "#9fd2f0")
   },
   {
     id: "preset-anim-mobius-gold",
     title: "\u91D1\u9619\u4E91\u5BAB",
-    subtitle: "\u91D1\u9619\u4E91\u5BAB \xB7 \u52A8\u6001\u63D2\u753B",
-    mode: "light",
+    subtitle: "\u4E91\u6D77\u4ED9\u9619\u4E0E\u6708\u534E\u938F\u91D1\u526A\u5F71",
+    mode: "dark",
     category: "zen",
     animated: true,
     src: "assets/preset-anim-mobius-gold.svg",
-    op: [0.96, 0.26],
-    swatch: ["#f8f6f1", "#8f622c", "#c28e54"],
-    seeds: lightPalette("#f8f6f1", "#f0ece3", "#221e18", "#8a5d28", "#70491c")
+    op: [0.96, 0.22],
+    swatch: ["#151529", "#ebd08a", "#5e3c47"],
+    seeds: darkPalette("#111020", "#0b0b17", "#1d1a2f", "#f4f1f8", "#e8cb82", "#17120a", "#f2ddaa")
   },
   {
     id: "preset-minimal-concrete",
@@ -38627,7 +38651,7 @@ var DEFS = [
     src: "assets/preset-fog-coupe.webp",
     op: [0.92, 0.18],
     swatch: ["#f4f5f6", "#475569", "#94a3b8"],
-    seeds: lightPalette("#f4f5f6", "#eaMRf0".replace("MR", "ec"), "#1b2026", "#3e4c5e", "#334155")
+    seeds: lightPalette("#f4f5f6", "#eaecef", "#1b2026", "#3e4c5e", "#334155")
   },
   // ======================== 清雅浅色 · AIRY LIGHT (14: 6 Static + 8 Animated) ========================
   {
@@ -39207,13 +39231,42 @@ function refreshDesktop(meta3, changeMode) {
     return "\u4E3B\u9898\u5DF2\u4FDD\u5B58\uFF0C\u684C\u9762\u5916\u89C2\u8BBE\u7F6E\u672A\u540C\u6B65";
   }
 }
-function saveStudioAndThemes(next, changeMode = false) {
+var undoStack = [];
+var lastUndoPushAt = 0;
+function pushUndoSnapshot(prev, next) {
+  if (!prev) return;
+  const prevSig = JSON.stringify({
+    label: prev.themeLabel,
+    sync: prev.syncGlobal,
+    dw: prev.darkTheme.wallpapers,
+    lw: prev.lightTheme.wallpapers,
+    ds: prev.darkTheme.seeds,
+    ls: prev.lightTheme.seeds
+  });
+  const nextSig = JSON.stringify({
+    label: next.themeLabel,
+    sync: next.syncGlobal,
+    dw: next.darkTheme.wallpapers,
+    lw: next.lightTheme.wallpapers,
+    ds: next.darkTheme.seeds,
+    ls: next.lightTheme.seeds
+  });
+  if (prevSig === nextSig) return;
+  const now = Date.now();
+  const sameWallpaper = prev.darkTheme.wallpapers?.home?.src === next.darkTheme.wallpapers?.home?.src && prev.darkTheme.wallpapers?.chat?.src === next.darkTheme.wallpapers?.chat?.src && prev.darkTheme.seeds.background === next.darkTheme.seeds.background;
+  if (sameWallpaper && now - lastUndoPushAt < 2500 && undoStack.length > 0) return;
+  undoStack.push(JSON.parse(JSON.stringify(prev)));
+  if (undoStack.length > 15) undoStack.shift();
+  lastUndoPushAt = now;
+}
+function saveStudioAndThemes(next, changeMode = false, skipUndo = false) {
   ensureDirectories();
   const label = next.themeLabel.trim();
   if (!label) throw new Error("\u4E3B\u9898\u540D\u79F0\u4E0D\u80FD\u4E3A\u7A7A");
   if (isReservedLabel(label)) {
     throw new Error(`"${label}" \u662F\u5185\u7F6E\u4FDD\u7559\u4E3B\u9898\u540D\uFF0C\u8BF7\u6362\u4E00\u4E2A\u81EA\u5B9A\u4E49\u540D\u79F0`);
   }
+  const prevMeta = skipUndo ? null : readJsonSafe(STUDIO_META_FILE);
   const darkSanitized = sanitizeTheme(next.darkTheme, "dark", label, false);
   const lightInput = next.syncGlobal ? cloneThemeToMode(darkSanitized.theme, "light", label) : next.lightTheme;
   const lightSanitized = sanitizeTheme(lightInput, "light", label, false);
@@ -39232,6 +39285,7 @@ function saveStudioAndThemes(next, changeMode = false) {
     lightTheme: lightSanitized.theme,
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
+  if (!skipUndo) pushUndoSnapshot(prevMeta, meta3);
   writeJsonAtomic(STUDIO_META_FILE, meta3);
   const notice = refreshDesktop(meta3, changeMode);
   if (notice) warnings.push(notice);
@@ -39369,9 +39423,9 @@ server.registerTool(
   "open_wallpaper_studio",
   {
     title: "\u58C1\u7EB8\u5DE5\u574A",
-    description: "\u6253\u5F00 Antigravity \u58C1\u7EB8\u5DE5\u574A\u4EA4\u4E92\u754C\u9762\uFF1A\u5185\u7F6E 80 \u5957\u52A8\u9759\u7CBE\u9009\u58C1\u7EB8\uFF0834 \u5F20\u9AD8\u6E05\u6444\u5F71 + 46 \u6B3E\u52A8\u6001\u4E0E\u4E92\u52A8\u5149\u5F71\uFF09\uFF0C\u4E00\u952E\u5168\u5C40\u5207\u6362\u684C\u9762\u58C1\u7EB8\u3001\u4E0A\u4F20\u672C\u5730\u56FE\u7247\u3001\u8C03\u8282\u9996\u9875/\u5BF9\u8BDD\u4E0E\u4FA7\u8FB9\u680F\u900F\u660E\u5EA6\uFF0C\u652F\u6301\u641C\u7D22\u3001\u6536\u85CF\u4E0E\u4FA7\u680F\u58C1\u7EB8\u878D\u5408\u3002",
+    description: "\u6253\u5F00 Antigravity \u58C1\u7EB8\u5DE5\u574A v2.0 \u4EA4\u4E92\u754C\u9762\uFF1A\u5185\u7F6E 80 \u5957\u52A8\u9759\u4E0E\u4E92\u52A8\u58C1\u7EB8 + \u65E0\u9650\u521B\u610F\u52A8\u6001\u58C1\u7EB8\u751F\u6210\u5668 + \u7167\u7247\u67D4\u7126\u6EE4\u955C\u5DE5\u574A + \u4FA7\u680F\u6BDB\u73BB\u7483\u900F\u663E + \u663C\u591C\u8282\u5F8B\u4E0E\u5B9A\u65F6\u8F6E\u64AD + \u4E00\u952E\u6C1B\u56F4\u914D\u65B9\u3002",
     inputSchema: {
-      initialTab: external_exports.enum(["gallery", "customize", "upload"]).optional(),
+      initialTab: external_exports.enum(["gallery", "create", "customize", "upload"]).optional(),
       mode: external_exports.enum(["dark", "light"]).optional()
     },
     _meta: {
@@ -39670,6 +39724,39 @@ function preserveSurfaceTranslucency(target, prev) {
     target.cardStrong = applyAlphaToHex(target.cardStrong || target.card, cardA);
   }
 }
+function applyPresetInternal(presetId, opts = {}) {
+  const preset = CURATED_PRESETS.find((p) => p.id === presetId);
+  if (!preset) throw new Error(`\u672A\u627E\u5230\u9884\u8BBE\uFF1A${presetId}`);
+  const meta3 = loadStudioMeta();
+  const useGlobal = opts.syncGlobal !== void 0 ? opts.syncGlobal : meta3.syncGlobal;
+  meta3.syncGlobal = useGlobal;
+  const applyPalette = opts.applyPalette !== false;
+  if (useGlobal) {
+    const darkBuilt = buildThemeFromPreset(preset, meta3.themeLabel, "dark");
+    const lightBuilt = buildThemeFromPreset(preset, meta3.themeLabel, "light");
+    if (!applyPalette) {
+      darkBuilt.seeds = { ...meta3.darkTheme.seeds };
+      lightBuilt.seeds = { ...meta3.lightTheme.seeds };
+    } else {
+      preserveSurfaceTranslucency(darkBuilt.seeds, meta3.darkTheme.seeds);
+      preserveSurfaceTranslucency(lightBuilt.seeds, meta3.lightTheme.seeds);
+    }
+    meta3.darkTheme = darkBuilt;
+    meta3.lightTheme = lightBuilt;
+  } else {
+    const mode = opts.targetMode || preset.mode;
+    const built = buildThemeFromPreset(preset, meta3.themeLabel, mode);
+    const prevSeeds = mode === "dark" ? meta3.darkTheme.seeds : meta3.lightTheme.seeds;
+    if (!applyPalette) {
+      built.seeds = { ...prevSeeds };
+    } else {
+      preserveSurfaceTranslucency(built.seeds, prevSeeds);
+    }
+    if (mode === "dark") meta3.darkTheme = built;
+    else meta3.lightTheme = built;
+  }
+  return { preset, result: saveStudioAndThemes(meta3, true, Boolean(opts.skipUndo)) };
+}
 server.registerTool(
   "app_apply_preset",
   {
@@ -39684,36 +39771,7 @@ server.registerTool(
   },
   async ({ presetId, applyPalette = true, syncGlobal, targetMode }) => {
     try {
-      const preset = CURATED_PRESETS.find((p) => p.id === presetId);
-      if (!preset) throw new Error(`\u672A\u627E\u5230\u9884\u8BBE\uFF1A${presetId}`);
-      const meta3 = loadStudioMeta();
-      const useGlobal = syncGlobal !== void 0 ? syncGlobal : meta3.syncGlobal;
-      meta3.syncGlobal = useGlobal;
-      if (useGlobal) {
-        const darkBuilt = buildThemeFromPreset(preset, meta3.themeLabel, "dark");
-        const lightBuilt = buildThemeFromPreset(preset, meta3.themeLabel, "light");
-        if (!applyPalette) {
-          darkBuilt.seeds = { ...meta3.darkTheme.seeds };
-          lightBuilt.seeds = { ...meta3.lightTheme.seeds };
-        } else {
-          preserveSurfaceTranslucency(darkBuilt.seeds, meta3.darkTheme.seeds);
-          preserveSurfaceTranslucency(lightBuilt.seeds, meta3.lightTheme.seeds);
-        }
-        meta3.darkTheme = darkBuilt;
-        meta3.lightTheme = lightBuilt;
-      } else {
-        const mode = targetMode || preset.mode;
-        const built = buildThemeFromPreset(preset, meta3.themeLabel, mode);
-        const prevSeeds = mode === "dark" ? meta3.darkTheme.seeds : meta3.lightTheme.seeds;
-        if (!applyPalette) {
-          built.seeds = { ...prevSeeds };
-        } else {
-          preserveSurfaceTranslucency(built.seeds, prevSeeds);
-        }
-        if (mode === "dark") meta3.darkTheme = built;
-        else meta3.lightTheme = built;
-      }
-      const result = saveStudioAndThemes(meta3, true);
+      const { preset, result } = applyPresetInternal(presetId, { applyPalette, syncGlobal, targetMode });
       return {
         content: [{ type: "text", text: `\u5DF2\u5E94\u7528\u300C${preset.title}\u300D` }],
         structuredContent: { ...getFullStatePayload(), warnings: result.warnings }
@@ -39757,8 +39815,120 @@ var sidebarCachePng = import_node_path3.default.join(DATA_DIR, "sidebar-wallpape
 var sidebarCacheMeta = import_node_path3.default.join(DATA_DIR, "sidebar-wallpaper.meta.json");
 var restoring = false;
 var sidebarRev = 1;
+var DEFAULT_CIRCADIAN = {
+  enabled: false,
+  dayPresetId: "preset-cloud-sea",
+  nightPresetId: "preset-starry-coast",
+  dayStartHour: 7,
+  nightStartHour: 19
+};
 function readStoredPrefs() {
   return readJsonSafe(prefsFile) || {};
+}
+function getShuffleConfig(p = readStoredPrefs()) {
+  const s = p.shuffle || {};
+  const allowedIntervals = [15, 30, 60, 180, 1440];
+  const allowedPools = ["all", "favorites", "dark", "light", "custom"];
+  return {
+    enabled: Boolean(s.enabled),
+    intervalMinutes: allowedIntervals.includes(Number(s.intervalMinutes)) ? Number(s.intervalMinutes) : 60,
+    pool: allowedPools.includes(s.pool) ? s.pool : "all",
+    lastSwitchedAt: typeof s.lastSwitchedAt === "number" ? s.lastSwitchedAt : void 0
+  };
+}
+function getCircadianConfig(p = readStoredPrefs()) {
+  const c = p.circadian || {};
+  const validPreset = (id, fb) => typeof id === "string" && CURATED_PRESETS.some((x2) => x2.id === id) ? id : fb;
+  return {
+    enabled: Boolean(c.enabled),
+    dayPresetId: validPreset(c.dayPresetId, DEFAULT_CIRCADIAN.dayPresetId),
+    nightPresetId: validPreset(c.nightPresetId, DEFAULT_CIRCADIAN.nightPresetId),
+    dayStartHour: typeof c.dayStartHour === "number" ? Math.max(4, Math.min(12, Math.round(c.dayStartHour))) : 7,
+    nightStartHour: typeof c.nightStartHour === "number" ? Math.max(15, Math.min(23, Math.round(c.nightStartHour))) : 19,
+    lastSlot: c.lastSlot === "day" || c.lastSlot === "night" ? c.lastSlot : void 0
+  };
+}
+function pickAndApplyShuffle(poolOverride) {
+  const curPrefs = readStoredPrefs();
+  const cfg = getShuffleConfig(curPrefs);
+  const pool = poolOverride || cfg.pool;
+  const meta3 = loadStudioMeta();
+  const currentSrc = getActiveWallpaperSrc(meta3);
+  const favs = new Set(readFavorites());
+  const customAssets = loadLibrary().filter((a) => !a.builtin);
+  let candidates = [];
+  if (pool === "custom") {
+    candidates = customAssets.map((a) => ({ kind: "custom", src: a.src, title: a.title }));
+  } else if (pool === "favorites") {
+    for (const p of CURATED_PRESETS) if (favs.has(p.id)) candidates.push({ kind: "preset", id: p.id, src: p.src, title: p.title });
+    for (const a of customAssets) if (favs.has(a.src)) candidates.push({ kind: "custom", src: a.src, title: a.title });
+  } else if (pool === "dark" || pool === "light") {
+    candidates = CURATED_PRESETS.filter((p) => p.mode === pool).map((p) => ({ kind: "preset", id: p.id, src: p.src, title: p.title }));
+  } else {
+    candidates = CURATED_PRESETS.map((p) => ({ kind: "preset", id: p.id, src: p.src, title: p.title }));
+  }
+  if (candidates.length === 0) {
+    candidates = CURATED_PRESETS.map((p) => ({ kind: "preset", id: p.id, src: p.src, title: p.title }));
+  }
+  const filtered = candidates.filter((c) => c.src !== currentSrc);
+  const list = filtered.length > 0 ? filtered : candidates;
+  const chosen = list[Math.floor(Math.random() * list.length)];
+  let warnings = [];
+  if (chosen.kind === "preset") {
+    warnings = applyPresetInternal(chosen.id, { applyPalette: true, syncGlobal: meta3.syncGlobal }).result.warnings;
+  } else {
+    const nextMeta = loadStudioMeta();
+    const homeOp = nextMeta.darkTheme.wallpapers?.home?.opacity ?? 0.92;
+    const chatOp = nextMeta.darkTheme.wallpapers?.chat?.opacity ?? 0.18;
+    nextMeta.darkTheme = {
+      ...nextMeta.darkTheme,
+      wallpapers: {
+        ...nextMeta.darkTheme.wallpapers,
+        home: { src: chosen.src, rendering: "auto", opacity: homeOp },
+        chat: { src: chosen.src, rendering: "auto", opacity: chatOp }
+      }
+    };
+    if (!nextMeta.syncGlobal) {
+      nextMeta.lightTheme = {
+        ...nextMeta.lightTheme,
+        wallpapers: {
+          ...nextMeta.lightTheme.wallpapers,
+          home: { src: chosen.src, rendering: "auto", opacity: homeOp },
+          chat: { src: chosen.src, rendering: "auto", opacity: chatOp }
+        }
+      };
+    }
+    warnings = saveStudioAndThemes(nextMeta, false).warnings;
+  }
+  writeJsonAtomic(prefsFile, {
+    ...curPrefs,
+    shuffle: { ...cfg, lastSwitchedAt: Date.now() }
+  });
+  return { title: chosen.title, warnings };
+}
+function tickAutomation(forceCircadian = false) {
+  try {
+    const prefs = readStoredPrefs();
+    const circ = getCircadianConfig(prefs);
+    if (circ.enabled) {
+      const hour = (/* @__PURE__ */ new Date()).getHours();
+      const slot = hour >= circ.dayStartHour && hour < circ.nightStartHour ? "day" : "night";
+      if (forceCircadian || circ.lastSlot !== slot) {
+        const targetId = slot === "day" ? circ.dayPresetId : circ.nightPresetId;
+        applyPresetInternal(targetId, { applyPalette: true, skipUndo: !forceCircadian });
+        writeJsonAtomic(prefsFile, { ...readStoredPrefs(), circadian: { ...circ, lastSlot: slot } });
+      }
+      return;
+    }
+    const sh = getShuffleConfig(prefs);
+    if (sh.enabled) {
+      const elapsed = Date.now() - (sh.lastSwitchedAt || 0);
+      if (elapsed >= sh.intervalMinutes * 6e4) {
+        pickAndApplyShuffle(sh.pool);
+      }
+    }
+  } catch {
+  }
 }
 function readFavorites() {
   const raw = readJsonSafe(favFile);
@@ -39773,8 +39943,10 @@ function syncSidebarOverlay(meta3) {
   if (process.platform !== "win32") return;
   const p = readStoredPrefs();
   const enabled = Boolean(p.sidebarVeil);
-  const opacity = typeof p.sidebarOpacity === "number" ? Math.max(0, Math.min(60, Math.round(p.sidebarOpacity))) : 22;
+  const opacity = typeof p.sidebarOpacity === "number" ? Math.max(0, Math.min(60, Math.round(p.sidebarOpacity))) : 24;
   const width = typeof p.sidebarWidth === "number" ? Math.max(160, Math.min(440, Math.round(p.sidebarWidth))) : 260;
+  const blur = typeof p.sidebarBlur === "number" ? Math.max(0, Math.min(28, Math.round(p.sidebarBlur))) : 12;
+  const mode = p.sidebarMode === "home" ? "home" : "always";
   const src = getActiveWallpaperSrc(meta3);
   const resolved = src ? resolveContainedAssetPath(src) : null;
   const imagePath = resolved && import_node_fs3.default.existsSync(resolved.absPath) ? resolved.absPath : "";
@@ -39784,6 +39956,8 @@ function syncSidebarOverlay(meta3) {
     enabled: enabled && opacity > 0 && Boolean(imagePath || fallbackPath),
     opacity: opacity / 100,
     width,
+    blur,
+    mode,
     imagePath,
     fallbackPath,
     revision: ++sidebarRev
@@ -39792,8 +39966,10 @@ function syncSidebarOverlay(meta3) {
 function preferences() {
   const p = readStoredPrefs();
   const [alpha, reading] = import_node_fs3.default.existsSync(import_node_path3.default.join(DATA_DIR, "live-window")) ? import_node_fs3.default.readFileSync(import_node_path3.default.join(DATA_DIR, "live-window"), "utf8").split(",").map(Number) : [60, 18];
-  const sidebarOpacity = typeof p.sidebarOpacity === "number" ? Math.max(0, Math.min(60, Math.round(p.sidebarOpacity))) : 22;
+  const sidebarOpacity = typeof p.sidebarOpacity === "number" ? Math.max(0, Math.min(60, Math.round(p.sidebarOpacity))) : 24;
   const sidebarWidth = typeof p.sidebarWidth === "number" ? Math.max(160, Math.min(440, Math.round(p.sidebarWidth))) : 260;
+  const sidebarBlur = typeof p.sidebarBlur === "number" ? Math.max(0, Math.min(28, Math.round(p.sidebarBlur))) : 12;
+  const sidebarMode = p.sidebarMode === "home" ? "home" : "always";
   const sidebarVeil = Boolean(p.sidebarVeil) && sidebarOpacity > 0;
   return {
     alpha,
@@ -39807,6 +39983,11 @@ function preferences() {
     sidebarVeil,
     sidebarOpacity,
     sidebarWidth,
+    sidebarBlur,
+    sidebarMode,
+    shuffle: getShuffleConfig(p),
+    circadian: getCircadianConfig(p),
+    canUndo: undoStack.length > 0,
     windows: process.platform === "win32"
   };
 }
@@ -39817,16 +39998,55 @@ server.registerTool("app_studio_action", {
     alpha: external_exports.number().int().min(5).max(90).optional(),
     reading: external_exports.number().int().min(5).max(50).optional(),
     order: external_exports.array(external_exports.string().max(24)).max(50).optional(),
-    action: external_exports.enum(["sort", "status", "live", "stopLive", "liveOptions", "style", "engine", "preview", "import", "still", "clip", "pan", "nativePreview", "desktop", "check", "update", "home", "auto", "favorite", "sidebar", "sidebarImage"]),
+    action: external_exports.enum([
+      "sort",
+      "status",
+      "live",
+      "stopLive",
+      "liveOptions",
+      "style",
+      "engine",
+      "preview",
+      "import",
+      "still",
+      "clip",
+      "pan",
+      "nativePreview",
+      "desktop",
+      "check",
+      "update",
+      "home",
+      "auto",
+      "favorite",
+      "sidebar",
+      "sidebarImage",
+      "shuffle",
+      "shuffleNow",
+      "circadian",
+      "undo",
+      "renameAsset",
+      "exportSnapshot",
+      "importSnapshot"
+    ]),
     id: external_exports.string().max(160).optional(),
     enabled: external_exports.boolean().optional(),
     opacity: external_exports.number().min(0).max(60).optional(),
     width: external_exports.number().int().min(160).max(440).optional(),
+    blur: external_exports.number().int().min(0).max(28).optional(),
+    mode: external_exports.enum(["always", "home"]).optional(),
     src: external_exports.string().max(200).optional(),
-    base64: external_exports.string().optional()
+    title: external_exports.string().max(80).optional(),
+    base64: external_exports.string().optional(),
+    intervalMinutes: external_exports.number().int().optional(),
+    pool: external_exports.enum(["all", "favorites", "dark", "light", "custom"]).optional(),
+    dayPresetId: external_exports.string().max(80).optional(),
+    nightPresetId: external_exports.string().max(80).optional(),
+    dayStartHour: external_exports.number().int().min(4).max(12).optional(),
+    nightStartHour: external_exports.number().int().min(15).max(23).optional(),
+    snapshot: external_exports.string().max(12e4).optional()
   },
   _meta: { ui: { visibility: ["app"] } }
-}, async ({ action, id, enabled, alpha, reading, order, opacity, width, src, base64: base643 }) => {
+}, async ({ action, id, enabled, alpha, reading, order, opacity, width, blur, mode, src, title, base64: base643, intervalMinutes, pool, dayPresetId, nightPresetId, dayStartHour, nightStartHour, snapshot }) => {
   try {
     let result = {};
     if (action === "sort") {
@@ -39845,7 +40065,9 @@ server.registerTool("app_studio_action", {
         ...cur,
         ...enabled !== void 0 ? { sidebarVeil: !!enabled } : {},
         ...opacity !== void 0 ? { sidebarOpacity: Math.max(0, Math.min(60, Math.round(opacity))) } : {},
-        ...width !== void 0 ? { sidebarWidth: Math.max(160, Math.min(440, Math.round(width))) } : {}
+        ...width !== void 0 ? { sidebarWidth: Math.max(160, Math.min(440, Math.round(width))) } : {},
+        ...blur !== void 0 ? { sidebarBlur: Math.max(0, Math.min(28, Math.round(blur))) } : {},
+        ...mode !== void 0 ? { sidebarMode: mode } : {}
       };
       if (opacity !== void 0 && opacity === 0) next.sidebarVeil = false;
       writeJsonAtomic(prefsFile, next);
@@ -39863,6 +40085,98 @@ server.registerTool("app_studio_action", {
       writeJsonAtomic(sidebarCacheMeta, { src, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
       syncSidebarOverlay();
       result = { synced: true };
+    } else if (action === "shuffle") {
+      const cur = readStoredPrefs();
+      const prev = getShuffleConfig(cur);
+      const nextShuffle = {
+        ...prev,
+        ...enabled !== void 0 ? { enabled: !!enabled } : {},
+        ...intervalMinutes !== void 0 ? { intervalMinutes } : {},
+        ...pool !== void 0 ? { pool } : {},
+        ...enabled ? { lastSwitchedAt: Date.now() } : {}
+      };
+      writeJsonAtomic(prefsFile, { ...cur, shuffle: nextShuffle });
+      result = preferences();
+    } else if (action === "shuffleNow") {
+      const picked = pickAndApplyShuffle(pool);
+      result = { ...getFullStatePayload(), pickedTitle: picked.title, warnings: picked.warnings };
+    } else if (action === "circadian") {
+      const cur = readStoredPrefs();
+      const prev = getCircadianConfig(cur);
+      const nextCirc = {
+        ...prev,
+        ...enabled !== void 0 ? { enabled: !!enabled } : {},
+        ...dayPresetId !== void 0 ? { dayPresetId } : {},
+        ...nightPresetId !== void 0 ? { nightPresetId } : {},
+        ...dayStartHour !== void 0 ? { dayStartHour } : {},
+        ...nightStartHour !== void 0 ? { nightStartHour } : {}
+      };
+      delete nextCirc.lastSlot;
+      writeJsonAtomic(prefsFile, { ...cur, circadian: nextCirc });
+      if (nextCirc.enabled) tickAutomation(true);
+      result = getFullStatePayload();
+    } else if (action === "undo") {
+      const prev = undoStack.pop();
+      if (!prev) throw Error("\u6CA1\u6709\u53EF\u64A4\u9500\u7684\u5386\u53F2\u8BB0\u5F55");
+      const saved = saveStudioAndThemes(prev, true, true);
+      result = { ...getFullStatePayload(), warnings: saved.warnings };
+    } else if (action === "renameAsset") {
+      if (!src || !title?.trim()) throw Error("\u540D\u79F0\u4E0D\u80FD\u4E3A\u7A7A");
+      const clean = title.trim().slice(0, 40);
+      const existing = readJsonSafe(LIBRARY_FILE) || [];
+      const idx = existing.findIndex((x2) => x2.src === src && !x2.builtin);
+      if (idx === -1) throw Error("\u4EC5\u652F\u6301\u91CD\u547D\u540D\u81EA\u5B9A\u4E49\u6216\u751F\u6210\u7684\u58C1\u7EB8");
+      existing[idx] = { ...existing[idx], title: clean };
+      writeJsonAtomic(LIBRARY_FILE, existing);
+      result = { library: loadLibrary() };
+    } else if (action === "exportSnapshot") {
+      const meta3 = loadStudioMeta();
+      const payload = {
+        schema: "wallpaper-studio-recipe/v2",
+        version,
+        exportedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        themeLabel: meta3.themeLabel,
+        syncGlobal: meta3.syncGlobal,
+        darkTheme: meta3.darkTheme,
+        lightTheme: meta3.lightTheme,
+        favorites: readFavorites(),
+        filterOrder: normalizeOrder(readJsonSafe(orderFile)),
+        prefs: readStoredPrefs()
+      };
+      result = { snapshot: JSON.stringify(payload, null, 2) };
+    } else if (action === "importSnapshot") {
+      if (!snapshot) throw Error("\u8BF7\u7C98\u8D34\u6709\u6548\u7684\u914D\u65B9 JSON");
+      const parsed = JSON.parse(snapshot);
+      if (parsed.schema !== "wallpaper-studio-recipe/v2" || !parsed.darkTheme || !parsed.lightTheme) {
+        throw Error("\u914D\u65B9\u683C\u5F0F\u65E0\u6548\uFF08\u9700\u4E3A Wallpaper Studio v2 \u914D\u65B9\uFF09");
+      }
+      if (Array.isArray(parsed.favorites)) {
+        writeJsonAtomic(favFile, parsed.favorites.filter((x2) => typeof x2 === "string").slice(0, 200));
+      }
+      if (Array.isArray(parsed.filterOrder)) {
+        writeJsonAtomic(orderFile, normalizeOrder(parsed.filterOrder));
+      }
+      if (parsed.prefs && typeof parsed.prefs === "object") {
+        const pr = parsed.prefs;
+        const cur = readStoredPrefs();
+        writeJsonAtomic(prefsFile, {
+          ...cur,
+          ...typeof pr.sidebarOpacity === "number" ? { sidebarOpacity: Math.max(0, Math.min(60, Math.round(pr.sidebarOpacity))) } : {},
+          ...typeof pr.sidebarWidth === "number" ? { sidebarWidth: Math.max(160, Math.min(440, Math.round(pr.sidebarWidth))) } : {},
+          ...typeof pr.sidebarBlur === "number" ? { sidebarBlur: Math.max(0, Math.min(28, Math.round(pr.sidebarBlur))) } : {},
+          ...pr.sidebarMode === "home" || pr.sidebarMode === "always" ? { sidebarMode: pr.sidebarMode } : {}
+        });
+      }
+      const saved = saveStudioAndThemes({
+        themeLabel: typeof parsed.themeLabel === "string" && !isReservedLabel(parsed.themeLabel) ? parsed.themeLabel : DEFAULT_THEME_LABEL,
+        syncGlobal: parsed.syncGlobal !== void 0 ? Boolean(parsed.syncGlobal) : true,
+        darkEnabled: true,
+        lightEnabled: true,
+        darkTheme: parsed.darkTheme,
+        lightTheme: parsed.lightTheme,
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      }, true);
+      result = { ...getFullStatePayload(), warnings: saved.warnings };
     } else if (action === "status") result = preferences();
     else if (action === "stopLive") {
       import_node_fs3.default.rmSync(selectedFile, { force: true });
@@ -39877,7 +40191,7 @@ server.registerTool("app_studio_action", {
       result = preferences();
     } else if (action === "engine") {
       items = engine();
-      result = { items: items.map(({ id: id2, title, type, label, ext, video }) => ({ id: id2, title, type, label, ext, video: !!video })) };
+      result = { items: items.map(({ id: id2, title: title2, type, label, ext, video }) => ({ id: id2, title: title2, type, label, ext, video: !!video })) };
     } else if (action === "check") result = await latest();
     else if (action === "update") await upgrade(PLUGIN_ROOT, id || "");
     else if (action === "auto") {
@@ -39921,6 +40235,9 @@ async function main() {
   const meta3 = loadStudioMeta();
   if (prefs.sidebarVeil) syncSidebarOverlay(meta3);
   loadLibrary();
+  tickAutomation(false);
+  const autoTimer = setInterval(() => tickAutomation(false), 6e4);
+  autoTimer.unref();
   const transport = new StdioServerTransport();
   await server.connect(transport);
   const selected = readJsonSafe(selectedFile);

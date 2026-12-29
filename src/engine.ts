@@ -102,6 +102,8 @@ export interface SidebarOverlayState {
   enabled: boolean;
   opacity: number;
   width: number;
+  blur: number;
+  mode: 'always' | 'home';
   imagePath: string;
   fallbackPath: string;
   revision: number;
