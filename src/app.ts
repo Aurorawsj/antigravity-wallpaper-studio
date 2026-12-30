@@ -2631,7 +2631,6 @@ function renderCustomize(): string {
         ${sbVeilOn ? `
           <div class="slider-row"><span class="sub-lbl">透显度</span><input class="range" type="range" min="5" max="55" step="1" value="${Math.max(5, sbVeilOp)}" data-act="sb-op"/><span class="pct" data-sb-readout="op">${Math.max(5, sbVeilOp)}%</span></div>
           <div class="slider-row"><span class="sub-lbl">毛玻璃</span><input class="range" type="range" min="0" max="28" step="1" value="${sbBlur}" data-act="sb-blur"/><span class="pct" data-sb-readout="blur">${sbBlur}px</span></div>
-          <div class="slider-row"><span class="sub-lbl">侧栏宽</span><input class="range" type="range" min="180" max="420" step="2" value="${sbWidth}" data-act="sb-w"/><span class="pct" data-sb-readout="w">${sbWidth}px</span></div>
         ` : ''}
       </div>` : ''}
       <div class="row-stack">

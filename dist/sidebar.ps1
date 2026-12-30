@@ -73,8 +73,8 @@ $mask = [Windows.Media.LinearGradientBrush]::new()
 $mask.StartPoint = [Windows.Point]::new(0, 0)
 $mask.EndPoint = [Windows.Point]::new(1, 0)
 $mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(255, 255, 255, 255), 0.0))
-$mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(255, 255, 255, 255), 0.84))
-$mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(115, 255, 255, 255), 0.94))
+$mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(238, 255, 255, 255), 0.64))
+$mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(96, 255, 255, 255), 0.86))
 $mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(0, 255, 255, 255), 1.0))
 $clip.OpacityMask = $mask
 
@@ -227,16 +227,31 @@ $timer.Add_Tick({
       return
     }
 
-    $sidePx = [Math]::Min([int][Math]::Round($script:widthDip * $dpi), [int]($gw * 0.42))
     $srcVisual = [Windows.PresentationSource]::FromVisual($w)
     $wpfScale = if ($null -ne $srcVisual -and $null -ne $srcVisual.CompositionTarget) { $srcVisual.CompositionTarget.TransformToDevice.M11 } else { $dpi }
     if ($wpfScale -le 0) { $wpfScale = $dpi }
     $fullW = $gw / $wpfScale
     $fullH = $gh / $wpfScale
 
+    # Auto-adapt to window width & DPI; hide smoothly when Antigravity collapses the sidebar on narrow windows
+    if ($fullW -lt 760) {
+      if ($script:shown) {
+        $w.Opacity = 0; $script:curAlpha = 0.0
+        [void][SidebarHost]::ShowWindow($hwndSelf, 0)
+        $script:shown = $false
+      }
+      $timer.Interval = [TimeSpan]::FromMilliseconds(120)
+      return
+    }
+    $autoDip = [Math]::Max(216.0, [Math]::Min(272.0, $fullW * 0.178))
+    $sidePx = [Math]::Min([int][Math]::Round($autoDip * $dpi), [int]($gw * 0.34))
+    $sideDip = $sidePx / $wpfScale
+
     if (!$script:shown -or $script:lx -ne $gx -or $script:ly -ne $gy -or $script:lw -ne $sidePx -or $script:lh -ne $gh -or [Math]::Abs($script:lfw - $fullW) -gt 0.5 -or $script:lzoom -ne $zoomed) {
       $script:lx = $gx; $script:ly = $gy; $script:lw = $sidePx; $script:lh = $gh; $script:lfw = $fullW; $script:lzoom = $zoomed
       $clip.CornerRadius = if ($zoomed) { [Windows.CornerRadius]::new(0) } else { [Windows.CornerRadius]::new(8, 0, 0, 8) }
+      $w.Width = $sideDip
+      $w.Height = $fullH
       $frame.Width = $fullW
       $frame.Height = $fullH
       [void][SidebarHost]::SetWindowPos($hwndSelf, [IntPtr](-1), $gx, $gy, $sidePx, $gh, 0x0050)
