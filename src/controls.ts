@@ -11,7 +11,7 @@ export function controls(request:Request, notify:(text:string,error?:boolean)=>v
     if(document.querySelector('.update-box'))return;
     const dialog=document.createElement('dialog');dialog.className='update-box';
     dialog.innerHTML='<h3></h3><p></p><button>稍后提醒</button><button>更新到最新版</button>';
-    dialog.querySelector('h3')!.textContent='壁纸工坊 · v'+info.version;
+    dialog.querySelector('h3')!.textContent='Lumina · 流光绘境 v'+info.version;
     dialog.querySelector('p')!.textContent=info.notes;
     const [later,install]=dialog.querySelectorAll('button');
     later.onclick=()=>dialog.close();

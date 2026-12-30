@@ -32,6 +32,8 @@ try {
   const initial = await call('app_get_state');
   assert.deepEqual(initial.filterOrder.slice(0,2), ['all','zen']);
   assert.ok(initial.filterOrder.includes('favorites'));
+  assert.ok(initial.filterOrder.includes('recent'));
+  assert.equal(initial.sceneSlots.length, 4);
   const reversed = [...initial.filterOrder].reverse();
   const sort = order => call('app_studio_action', {action:'sort',order});
   await sort(reversed);
@@ -160,7 +162,34 @@ try {
 
   const separate = await call('app_apply_preset',{presetId:presets.at(-1).id,syncGlobal:false,targetMode:'light'});
   assert.deepEqual(separate.darkTheme.wallpapers,afterPreset.darkTheme.wallpapers);
-  console.log('PASS: v2.1 (80 presets, frosted chat blur, local folder, SSRF guard, frosted sidebar, generator SVG, shuffle, circadian, undo, GIF guard)');
+
+  // v3.0 tests: Reading Silk Veil (wp-colveil- hidden from library & preserved across preset switch), recent history, 4 flow scene slots
+  const veilOn = await call('app_studio_action', {action:'toggleColVeil', enabled:true});
+  assert.ok(veilOn.darkTheme.wallpapers.chatColumn.src.includes('wp-colveil-'), 'colVeil sets chatColumn SVG');
+  assert.equal(veilOn.library.some(a => a.src.includes('wp-colveil-')), false, 'wp-colveil- must stay hidden from library');
+  const veilPreserved = await call('app_apply_preset', {presetId:'preset-starry-coast', syncGlobal:true});
+  assert.ok(veilPreserved.darkTheme.wallpapers.chatColumn.src.includes('wp-colveil-'), 'colVeil survives preset switch');
+  assert.ok(veilPreserved.recent[0] === 'preset-starry-coast', 'recent tracks latest preset');
+  const veilOff = await call('app_studio_action', {action:'toggleColVeil', enabled:false});
+  assert.equal(veilOff.darkTheme.wallpapers.chatColumn, undefined, 'colVeil disabled cleanly');
+
+  const slotSaved = await call('app_studio_action', {action:'saveSceneSlot', id:'slot-night', title:'我的深夜心流'});
+  assert.equal(slotSaved.sceneSlots.find(s => s.id === 'slot-night')?.name, '我的深夜心流');
+  const slotApplied = await call('app_studio_action', {action:'applySceneSlot', id:'slot-tea'});
+  assert.equal(slotApplied.appliedSlot, '清雅阅读');
+  assert.ok(slotApplied.darkTheme.wallpapers.chatColumn.src.includes('wp-colveil-'), 'tea slot enables reading silk veil');
+  await call('app_studio_action', {action:'toggleColVeil', enabled:false});
+
+  // Saved Schemes (unlimited save/apply/delete full-fidelity snapshot)
+  const sc1 = await call('app_studio_action', {action:'saveScheme', title:'我的专属星海方案'});
+  assert.equal(sc1.savedSchemes.length, 1);
+  assert.equal(sc1.savedSchemes[0].name, '我的专属星海方案');
+  const scApplied = await call('app_studio_action', {action:'applyScheme', id:sc1.savedSchemes[0].id});
+  assert.equal(scApplied.appliedScheme, '我的专属星海方案');
+  const scDel = await call('app_studio_action', {action:'deleteScheme', id:sc1.savedSchemes[0].id});
+  assert.equal(scDel.savedSchemes.length, 0);
+
+  console.log('PASS: v3.0 Lumina (80 presets, saved schemes, reading silk veil, recent history, 4 scene slots, frosted chat blur, local folder, SSRF guard, frosted sidebar, generator SVG, shuffle, circadian, undo, GIF guard)');
 } finally {
   await client.close();
   fs.rmSync(home,{recursive:true,force:true});

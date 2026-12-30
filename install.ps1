@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Install Antigravity Wallpaper Studio plugin into the global Antigravity plugins directory.
 #>
@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 $SourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $TargetDir = Join-Path $env:USERPROFILE '.gemini\config\plugins\wallpaper-studio'
 
-Write-Host "Installing Wallpaper Studio -> $TargetDir" -ForegroundColor Cyan
+Write-Host "Installing Lumina · 流光绘境 (Wallpaper Studio v3.0) -> $TargetDir" -ForegroundColor Cyan
 
 New-Item -ItemType Directory -Force -Path `
   $TargetDir, `
@@ -32,5 +32,5 @@ foreach ($themeFile in @('wallpaper-dark.json', 'wallpaper-light.json')) {
 Write-Host ""
 Write-Host "Installation complete!" -ForegroundColor Green
 Write-Host "Next steps in Antigravity Desktop:"
-Write-Host "  1. Open 'Wallpaper Studio' from the left sidebar or the side pane '+' menu."
-Write-Host "  2. In Plugins > Wallpaper Studio > Themes, click 'Apply' (or Settings > Appearance > Preset > Wallpaper Studio)."
+Write-Host "  1. Open '流光绘境' from the left sidebar or the side pane '+' menu."
+Write-Host "  2. In Plugins > Lumina · 流光绘境 > Themes, click 'Apply' (or Settings > Appearance > Preset > Wallpaper Studio)."

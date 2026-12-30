@@ -1,5 +1,16 @@
 import { controls } from './controls';
 import { bindMotion } from './interaction';
+import { SOUNDS, soundEngine, type SoundKind } from './soundscape';
+import {
+  SYNTAX_PRESETS,
+  MOOD_TINTS,
+  DEFAULT_SCENE_SLOTS,
+  applyMoodTintToSeeds,
+  buildReadingVeilSvg,
+  type SyntaxPresetKey,
+  type MoodTintKey,
+  type SceneSlot,
+} from './palettes';
 import { version as STUDIO_VERSION } from '../package.json';
 import {
   GEN_RECIPES,
@@ -42,6 +53,22 @@ interface CircadianState {
   nightStartHour: number;
 }
 
+interface SavedScheme {
+  id: string;
+  name: string;
+  thumbSrc: string;
+  summary: string;
+  createdAt: string;
+  syncGlobal: boolean;
+  darkTheme: AntigravityTheme;
+  lightTheme: AntigravityTheme;
+  sidebarVeil: boolean;
+  sidebarOpacity: number;
+  sidebarWidth: number;
+  sidebarBlur: number;
+  sidebarMode: 'always' | 'home';
+}
+
 interface StudioState {
   linked?: boolean;
   alpha?: number;
@@ -58,6 +85,9 @@ interface StudioState {
   bingDaily?: boolean;
   localFolder?: string;
   favorites?: string[];
+  recent?: string[];
+  sceneSlots?: SceneSlot[];
+  savedSchemes?: SavedScheme[];
   shuffle?: ShuffleState;
   circadian?: CircadianState;
   canUndo?: boolean;
@@ -75,6 +105,7 @@ interface StudioState {
 }
 
 type TabKey = 'gallery' | 'discover' | 'upload' | 'engine' | 'customize';
+type DiscoverSource = 'bing' | 'artic' | 'wiki';
 type UploadSubTab = 'file' | 'folder' | 'url' | 'create';
 type ColorTone = 'all' | 'blue' | 'teal' | 'red' | 'gold' | 'violet' | 'white';
 type PreviewView = 'home' | 'chat';
@@ -87,12 +118,26 @@ interface PendingPhoto {
   blur: number;
   dim: number;
   zoom: number;
-  focusX: number; // 0 .. 100 (%)
-  focusY: number; // 0 .. 100 (%)
+  focusX: number;
+  focusY: number;
   filter: FilmFilter;
 }
 
 interface BingCard {
+  id: string;
+  date: string;
+  title: string;
+  story: string;
+}
+
+interface ArticCard {
+  id: string;
+  title: string;
+  artist: string;
+  date: string;
+}
+
+interface WikiCard {
   id: string;
   date: string;
   title: string;
@@ -107,7 +152,7 @@ interface FolderCard {
 }
 
 interface LightboxEntry {
-  kind: 'preset' | 'custom' | 'bing';
+  kind: 'preset' | 'custom' | 'bing' | 'artic' | 'wiki';
   id: string;
   src?: string;
   title: string;
@@ -136,6 +181,13 @@ const COLOR_DOTS: Array<{ key: ColorTone; title: string; bg?: string }> = [
   { key: 'white', title: '素雅浅白', bg: '#edf2f7' },
 ];
 
+const ART_TOPICS = [
+  { key: 'impressionism', label: '印象派' },
+  { key: 'ukiyo', label: '浮世绘' },
+  { key: 'landscape', label: '山水云海' },
+  { key: 'nocturne', label: '月夜星辰' },
+] as const;
+
 const FILM_FILTERS: Array<{ key: FilmFilter; label: string; css: string }> = [
   { key: 'none', label: '原图', css: 'none' },
   { key: 'cinematic', label: '电影青橙', css: 'contrast(1.08) saturate(1.16) hue-rotate(-6deg)' },
@@ -150,6 +202,8 @@ const IC = {
   x: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
   arrowUp: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>`,
   upload: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`,
+  download: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+  desktop: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>`,
   search: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>`,
   star: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2.8 14.9 8.7 21.4 9.6 16.7 14.2 17.8 20.6 12 17.6 6.2 20.6 7.3 14.2 2.6 9.6 9.1 8.7 12 2.8"/></svg>`,
   starFilled: `<svg class="ic" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2.8 14.9 8.7 21.4 9.6 16.7 14.2 17.8 20.6 12 17.6 6.2 20.6 7.3 14.2 2.6 9.6 9.1 8.7 12 2.8"/></svg>`,
@@ -158,19 +212,51 @@ const IC = {
   shuffle: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>`,
   undo: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>`,
   spark: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2Z"/></svg>`,
+  wave: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 12h2l2.5-6 3.5 12 3-9 2.5 5 2-2H21"/></svg>`,
+  eye: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.8"/></svg>`,
 };
 
+const BRAND_MARK = `<svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="lmTile" x1="10%" y1="5%" x2="90%" y2="95%"><stop offset="0%" stop-color="#152630"/><stop offset="100%" stop-color="#15192b"/></linearGradient>
+    <linearGradient id="lmDrop" x1="20%" y1="12%" x2="82%" y2="90%"><stop offset="0%" stop-color="#ffffff"/><stop offset="48%" stop-color="#9ef0dc"/><stop offset="100%" stop-color="#a5b4fc" stop-opacity="0.45"/></linearGradient>
+  </defs>
+  <rect x="1.5" y="1.5" width="29" height="29" rx="8.5" fill="url(#lmTile)" stroke="rgba(255,255,255,0.32)" stroke-width="1.1"/>
+  <path d="M16 6.5C19.8 11 22.4 14.8 22.4 18.7C22.4 22.3 19.5 25.1 16 25.1C12.5 25.1 9.6 22.3 9.6 18.7C9.6 14.8 12.2 11 16 6.5Z" fill="url(#lmDrop)" fill-opacity="0.86" stroke="#ffffff" stroke-opacity="0.7" stroke-width="0.9"/>
+  <circle cx="14.3" cy="17.2" r="1.5" fill="#ffffff"/>
+  <circle cx="22.4" cy="9.2" r="1.1" fill="#fde68a"/>
+</svg>`;
+
 const isStandalone = window.parent === window;
-const mcpApp = new App({ name: 'Wallpaper Studio', version: STUDIO_VERSION }, {}, { autoResize: false });
+const mcpApp = new App({ name: 'Lumina Studio', version: STUDIO_VERSION }, {}, { autoResize: false });
 
 let shellMounted = false;
 let connected = false;
 let state: StudioState | null = null;
 let activeTab: TabKey = 'gallery';
+let discoverSource: DiscoverSource = 'bing';
+let articTopic = 'impressionism';
+let articCustomQuery = '';
 let uploadSubTab: UploadSubTab = 'file';
 let activeMode: ThemeMode = 'dark';
 let galleryFilter: GalleryFilter = 'all';
 let colorFilter: ColorTone = 'all';
+let activeTint: MoodTintKey = 'natural';
+let activeSyntax: SyntaxPresetKey = 'default';
+let hoverPeekEnabled = true;
+let peekTheme: AntigravityTheme | null = null;
+let peekTitle = '';
+let compareBeforeTheme: AntigravityTheme | null = null;
+let isComparing = false;
+let armSceneSave = false;
+let activeSlotId = '';
+
+// Soundscape & 25-min Focus Timer state
+let soundPopoverOpen = false;
+let focusRemainingSec = 0;
+let focusInterval: number | null = null;
+let desktopConfirmArmed = false;
+
 let filterOrder = defaults.slice();
 let galleryQuery = '';
 let engineQuery = '';
@@ -184,12 +270,16 @@ let lastSyncedSidebarSrc = '';
 let ambientToggle = 0;
 let lastAmbientUri = '';
 
-let uploadProgress = { active: false, pct: 0 };
+let uploadProgress = { active: false, pct: 0, label: '' };
 const uploadOptions = { applyNow: true, autoPalette: true, tuneBeforeUpload: true };
 let pendingPhoto: PendingPhoto | null = null;
 
 let bingList: BingCard[] | undefined;
 const bingThumbCache = new Map<string, string>();
+let articList: ArticCard[] | undefined;
+const articThumbCache = new Map<string, string>();
+let wikiList: WikiCard[] | undefined;
+const wikiThumbCache = new Map<string, string>();
 let folderList: FolderCard[] | undefined;
 const folderThumbCache = new Map<string, string>();
 
@@ -458,6 +548,12 @@ function getCachedUri(src: string | undefined): string | undefined {
   if (!src) return undefined;
   if (assetCache.has(src)) return assetCache.get(src);
   if (isStandalone) {
+    if (src.includes('wp-colveil-')) {
+      const dark = isDarkColor(getEditingTheme().seeds.background);
+      const svgUri = `data:image/svg+xml;utf8,${encodeURIComponent(buildReadingVeilSvg(getEditingTheme().seeds.background, dark))}`;
+      assetCache.set(src, svgUri);
+      return svgUri;
+    }
     const rel = `../${src}`;
     assetCache.set(src, rel);
     return rel;
@@ -474,6 +570,12 @@ function enqueueAsset(src: string | undefined, highPriority = false): void {
   pumpAssetQueue();
 }
 
+function getDisplayTheme(): AntigravityTheme {
+  if (isComparing && compareBeforeTheme) return compareBeforeTheme;
+  if (peekTheme) return peekTheme;
+  return getEditingTheme();
+}
+
 function pumpAssetQueue(): void {
   while (activeFetches < 6 && assetQueue.length > 0) {
     const src = assetQueue.shift()!;
@@ -484,7 +586,7 @@ function pumpAssetQueue(): void {
       .then((res) => {
         if (res.dataUri) {
           assetCache.set(src, res.dataUri);
-          const curHome = state ? getEditingTheme().wallpapers?.home?.src : '';
+          const curHome = state ? getDisplayTheme().wallpapers?.home?.src : '';
           if (src === curHome) updateAmbientBackdrop(res.dataUri);
           document.querySelectorAll<HTMLImageElement>(`img[data-asset-src="${CSS.escape(src)}"]`).forEach((img) => {
             img.src = res.dataUri!;
@@ -493,7 +595,7 @@ function pumpAssetQueue(): void {
               img.style.opacity = state?.windows && state?.sidebarVeil ? String((state.sidebarOpacity ?? 24) / 100) : '0';
             } else {
               const surface = img.closest('.stage-col-layer') ? 'chatColumn' : img.classList.contains('stage-home-mask') ? 'home' : 'chat';
-              img.style.opacity = img.closest('.stage') ? String(getEditingTheme().wallpapers?.[surface]?.opacity ?? 1) : '1';
+              img.style.opacity = img.closest('.stage') ? String(getDisplayTheme().wallpapers?.[surface]?.opacity ?? 1) : '1';
             }
           });
         }
@@ -521,6 +623,17 @@ function getEditingTheme(): AntigravityTheme {
   if (!state) throw new Error('No state');
   if (state.syncGlobal) return state.darkTheme;
   return activeMode === 'dark' ? state.darkTheme : state.lightTheme;
+}
+
+function snapshotForCompare(): void {
+  if (!state) return;
+  compareBeforeTheme = JSON.parse(JSON.stringify(getEditingTheme())) as AntigravityTheme;
+}
+
+function recordLocalRecent(token: string): void {
+  if (!state || !token) return;
+  const cur = state.recent || [];
+  state.recent = [token, ...cur.filter((x) => x !== token)].slice(0, 18);
 }
 
 function setEditingTheme(next: AntigravityTheme): void {
@@ -574,15 +687,15 @@ async function persistThemes(successMsg?: string, changeMode = false): Promise<b
 }
 
 // ============================================================================
-// Sidebar Raster Sync & Frosted Chat Companion
+// Sidebar Raster Sync, Frosted Chat, Reading Silk Veil, Export & Desktop Sync
 // ============================================================================
 async function rasterizeToPngBase64(uri: string): Promise<string | null> {
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
       try {
-        const nw = img.naturalWidth || 1600, nh = img.naturalHeight || 900;
-        const scale = Math.min(1, 1600 / Math.max(nw, nh));
+        const nw = img.naturalWidth || 1920, nh = img.naturalHeight || 1080;
+        const scale = Math.min(1, 1920 / Math.max(nw, nh));
         const cv = document.createElement('canvas');
         cv.width = Math.max(1, Math.round(nw * scale)); cv.height = Math.max(1, Math.round(nh * scale));
         const ctx = cv.getContext('2d');
@@ -633,6 +746,7 @@ async function toggleChatBlur(): Promise<void> {
     return;
   }
   try {
+    snapshotForCompare();
     if (isBlurred) {
       const res = await action({ action: 'clearChatBlur' });
       state = { ...state, ...res };
@@ -657,8 +771,297 @@ async function toggleChatBlur(): Promise<void> {
   }
 }
 
+async function toggleReadingVeil(): Promise<void> {
+  if (!state) return;
+  const t = getEditingTheme();
+  const isOn = Boolean(t.wallpapers?.chatColumn?.src?.includes('wp-colveil-'));
+  const nextOn = !isOn;
+  previewView = 'chat';
+  if (isStandalone) {
+    const next = { ...t, wallpapers: { ...t.wallpapers } };
+    if (nextOn) {
+      const fakeSrc = `assets/wp-colveil-demo-${Date.now()}.svg`;
+      const svgUri = `data:image/svg+xml;utf8,${encodeURIComponent(buildReadingVeilSvg(t.seeds.background, isDarkColor(t.seeds.background)))}`;
+      assetCache.set(fakeSrc, svgUri);
+      next.wallpapers.chatColumn = { src: fakeSrc, rendering: 'auto', opacity: 0.92 };
+    } else {
+      delete next.wallpapers.chatColumn;
+    }
+    setEditingTheme(next);
+    syncPreview();
+    toast(nextOn ? '已开启阅读护眼纱 · 文字区清透温润' : '已关闭阅读护眼纱');
+    return;
+  }
+  try {
+    snapshotForCompare();
+    const res = await action({ action: 'toggleColVeil', enabled: nextOn });
+    state = { ...state, ...res };
+    syncPreview();
+    if (activeTab === 'customize') renderWorkspace();
+    toast(nextOn ? '已开启阅读护眼纱 · 文字区清透温润' : '已关闭阅读护眼纱');
+  } catch (e) {
+    toast(String(e), true);
+  }
+}
+
+async function smartEyeComfortTune(): Promise<void> {
+  if (!state) return;
+  snapshotForCompare();
+  const cur = getEditingTheme();
+  const seeds = { ...cur.seeds };
+  const darkBg = isDarkColor(seeds.background);
+  if (ratio(seeds.foreground, seeds.background) < 10) {
+    seeds.foreground = darkBg ? '#f2f6fc' : '#131922';
+  }
+  if (ratio(seeds.primaryForeground, seeds.primary) < 4.5) {
+    seeds.primaryForeground = bestInk(seeds.primary);
+  }
+  const wp = { ...cur.wallpapers };
+  if (wp.chat?.src && (wp.chat.opacity ?? 0.2) > 0.28) {
+    wp.chat = { ...wp.chat, opacity: darkBg ? 0.22 : 0.2 };
+  }
+  setEditingTheme({ ...cur, seeds, wallpapers: wp });
+  previewView = 'chat';
+  if (!cur.wallpapers?.chatColumn?.src?.includes('wp-colveil-')) {
+    await toggleReadingVeil();
+  }
+  syncChrome();
+  syncPreview();
+  if (activeTab === 'customize') renderWorkspace();
+  if (!isStandalone) await persistThemes('已完成一键智能护眼校准');
+  else toast('已完成一键智能护眼校准');
+}
+
+function applySyntaxPreset(key: SyntaxPresetKey): void {
+  if (!state) return;
+  activeSyntax = key;
+  const def = SYNTAX_PRESETS.find((x) => x.key === key) || SYNTAX_PRESETS[0];
+  snapshotForCompare();
+  const cur = getEditingTheme();
+  const darkBg = isDarkColor(cur.seeds.background);
+  setEditingTheme({ ...cur, syntax: darkBg ? { ...def.dark } : { ...def.light } });
+  previewView = 'chat';
+  syncPreview();
+  scheduleAutoSave(`已切换「${def.label}」代码高亮`);
+}
+
+async function applyMoodTint(key: MoodTintKey): Promise<void> {
+  if (!state) return;
+  activeTint = key;
+  snapshotForCompare();
+  const cur = getEditingTheme();
+  if (key === 'natural') {
+    const src = cur.wallpapers?.home?.src || cur.wallpapers?.chat?.src;
+    const preset = state.presets.find((p) => p.src === src);
+    if (preset) {
+      const built = buildThemeFromPreset(preset, state.themeLabel, paletteMode());
+      setEditingTheme({ ...cur, seeds: preserveSurfaceAlpha(built.seeds, cur.seeds) });
+    } else if (src) {
+      const uri = await fetchAssetNow(src);
+      if (uri) {
+        const tone = await analyzeImageTone(uri);
+        setEditingTheme({ ...cur, seeds: preserveSurfaceAlpha(synthesizePalette(tone.hue, tone.sat, tone.isBright), cur.seeds) });
+      }
+    }
+  } else {
+    const tinted = applyMoodTintToSeeds(cur.seeds, key, paletteMode() === 'light');
+    if (tinted) setEditingTheme({ ...cur, seeds: preserveSurfaceAlpha(tinted, cur.seeds) });
+  }
+  const label = MOOD_TINTS.find((x) => x.key === key)?.label || '情绪色温';
+  syncChrome();
+  syncPreview();
+  if (activeTab === 'customize') renderWorkspace();
+  if (!isStandalone) await persistThemes(`已注入「${label}」色温`, true);
+  else toast(`已注入「${label}」色温`);
+}
+
+async function handleSceneSlotClick(slotId: string): Promise<void> {
+  if (!state) return;
+  if (armSceneSave) {
+    armSceneSave = false;
+    activeSlotId = slotId;
+    if (isStandalone) {
+      toast('演示模式：已将当前氛围存入该场景槽');
+      syncPreview();
+      return;
+    }
+    try {
+      const res = await action({ action: 'saveSceneSlot', id: slotId });
+      if (Array.isArray(res.sceneSlots)) state.sceneSlots = res.sceneSlots;
+      const slotName = state.sceneSlots?.find((s) => s.id === slotId)?.name || '场景';
+      toast(`已将当前全套氛围存入「${slotName}」`);
+      syncPreview();
+    } catch (e) { toast(String(e), true); }
+    return;
+  }
+
+  activeSlotId = slotId;
+  snapshotForCompare();
+  const slots = state.sceneSlots || DEFAULT_SCENE_SLOTS;
+  const slot = slots.find((s) => s.id === slotId);
+  if (isStandalone && slot) {
+    if (slot.presetId) await selectPreset(slot.presetId);
+    if (slot.tint) await applyMoodTint(slot.tint);
+    toast(`已切换至「${slot.name}」场景`);
+    return;
+  }
+  try {
+    const res = await action({ action: 'applySceneSlot', id: slotId });
+    state = { ...state, ...res };
+    syncActiveCards();
+    syncChrome();
+    syncPreview();
+    if (activeTab === 'customize') renderWorkspace();
+    toast(`已切换至「${res.appliedSlot || slot?.name || '心流场景'}」`);
+    void syncSidebarRasterIfNeeded(true);
+  } catch (e) { toast(String(e), true); }
+}
+
+async function exportCurrentWallpaper(): Promise<void> {
+  if (!state) return;
+  const t = getEditingTheme();
+  const src = t.wallpapers?.home?.src || t.wallpapers?.chat?.src;
+  if (!src) { toast('当前未启用壁纸', true); return; }
+  const uri = await fetchAssetNow(src);
+  if (!uri) { toast('无法读取当前壁纸原图', true); return; }
+  const extMatch = src.match(/\.(svg|webp|png|jpe?g)$/i);
+  const ext = extMatch ? extMatch[0].toLowerCase() : '.webp';
+  const title = (state.library.find((a) => a.src === src)?.title || 'lumina-wallpaper').replace(/[\\/:*?"<>|]+/g, '-');
+  const a = document.createElement('a');
+  a.href = uri;
+  a.download = `${title}${ext}`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  toast(`已导出「${title}${ext}」`);
+}
+
+async function syncToWindowsDesktop(btn: HTMLElement): Promise<void> {
+  if (!state) return;
+  if (!desktopConfirmArmed) {
+    desktopConfirmArmed = true;
+    btn.textContent = '确认设为系统桌面?';
+    btn.classList.add('on');
+    window.setTimeout(() => {
+      desktopConfirmArmed = false;
+      if (btn.isConnected) { btn.innerHTML = `${IC.desktop}设为桌面`; btn.classList.remove('on'); }
+    }, 4200);
+    return;
+  }
+  desktopConfirmArmed = false;
+  if (isStandalone) { toast('演示模式：已同步为 Windows 系统桌面壁纸'); syncPreview(); return; }
+  try {
+    toast('正在同步 Windows 系统桌面壁纸…');
+    const src = getEditingTheme().wallpapers?.home?.src || getEditingTheme().wallpapers?.chat?.src;
+    if (!src) throw new Error('请先选择壁纸');
+    let pngB64: string | undefined;
+    if (src.endsWith('.svg') || src.endsWith('.webp')) {
+      const uri = await fetchAssetNow(src);
+      if (uri) pngB64 = (await rasterizeToPngBase64(uri)) || undefined;
+    }
+    await action({ action: 'setDesktopWallpaper', ...(pngB64 ? { base64: pngB64 } : {}) });
+    toast('已同步为 Windows 系统桌面壁纸');
+  } catch (e) {
+    toast(String(e), true);
+  } finally {
+    syncPreview();
+  }
+}
+
 // ============================================================================
-// Upload, Focus Crop & Filter Workshop, Bing 4K & Folder Helpers
+// Hover Live Peek & Soundscape / 25m Focus Timer
+// ============================================================================
+function startHoverPeek(kind: 'preset' | 'custom', idOrSrc: string): void {
+  if (!hoverPeekEnabled || !state || isComparing) return;
+  const cur = getEditingTheme();
+  const activeHome = cur.wallpapers?.home?.src;
+  if (kind === 'preset') {
+    const p = state.presets.find((x) => x.id === idOrSrc);
+    if (!p || p.src === activeHome) { clearHoverPeek(); return; }
+    const built = buildThemeFromPreset(p, state.themeLabel, paletteMode());
+    built.seeds = preserveSurfaceAlpha(built.seeds, cur.seeds);
+    if (cur.wallpapers?.chatColumn) built.wallpapers = { ...built.wallpapers, chatColumn: cur.wallpapers.chatColumn };
+    peekTheme = built;
+    peekTitle = p.title;
+  } else {
+    if (!idOrSrc || idOrSrc === activeHome) { clearHoverPeek(); return; }
+    const item = state.library.find((a) => a.src === idOrSrc);
+    peekTheme = {
+      ...cur,
+      wallpapers: {
+        ...cur.wallpapers,
+        home: { src: idOrSrc, rendering: 'auto', opacity: cur.wallpapers?.home?.opacity ?? 0.92 },
+        chat: { src: idOrSrc, rendering: 'auto', opacity: cur.wallpapers?.chat?.opacity ?? 0.2 },
+      },
+    };
+    peekTitle = item?.title || '预览';
+  }
+  syncPreview();
+}
+
+function clearHoverPeek(): void {
+  if (!peekTheme) return;
+  peekTheme = null;
+  peekTitle = '';
+  syncPreview();
+}
+
+function formatFocusTime(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function toggleFocusTimer(): void {
+  if (focusInterval) {
+    window.clearInterval(focusInterval);
+    focusInterval = null;
+    focusRemainingSec = 0;
+    syncSoundUi();
+    return;
+  }
+  focusRemainingSec = 25 * 60;
+  if (soundEngine.current === 'off') soundEngine.play('rain');
+  focusInterval = window.setInterval(() => {
+    focusRemainingSec = Math.max(0, focusRemainingSec - 1);
+    if (focusRemainingSec === 0) {
+      if (focusInterval) window.clearInterval(focusInterval);
+      focusInterval = null;
+      toast('✦ 25 分钟心流专注已完成，休息片刻吧');
+    }
+    syncSoundUi();
+  }, 1000);
+  syncSoundUi();
+}
+
+function syncSoundUi(): void {
+  const btn = document.querySelector<HTMLButtonElement>('[data-top="sound"]');
+  if (btn) {
+    const activeSound = SOUNDS.find((s) => s.key === soundEngine.current);
+    const playing = soundEngine.current !== 'off' || focusRemainingSec > 0;
+    btn.classList.toggle('playing', playing);
+    const labelSpan = btn.querySelector('span');
+    if (labelSpan) {
+      if (focusRemainingSec > 0) labelSpan.textContent = formatFocusTime(focusRemainingSec);
+      else if (soundEngine.current !== 'off') labelSpan.textContent = activeSound?.label.slice(2) || '音景';
+      else labelSpan.textContent = '音景';
+    }
+  }
+  const pop = document.querySelector<HTMLElement>('.sound-popover');
+  if (pop) {
+    pop.classList.toggle('hidden', !soundPopoverOpen);
+    pop.querySelectorAll<HTMLButtonElement>('[data-sound]').forEach((b) => {
+      b.classList.toggle('on', b.dataset.sound === soundEngine.current);
+    });
+    const ft = pop.querySelector('.focus-time');
+    if (ft) ft.textContent = focusRemainingSec > 0 ? formatFocusTime(focusRemainingSec) : '25:00';
+    const fb = pop.querySelector<HTMLButtonElement>('[data-focus-toggle]');
+    if (fb) fb.textContent = focusRemainingSec > 0 ? '结束专注' : '开启 25m 专注';
+  }
+}
+
+// ============================================================================
+// Upload (Single + Multi-File Batch), Multi-Source Discovery & Helpers
 // ============================================================================
 function toBase64(buf: ArrayBuffer | Uint8Array): string {
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
@@ -719,9 +1122,7 @@ async function renderProcessedWebp(
     const dh = nh * coverScale;
     const fx = Math.max(0, Math.min(100, opts.focusX ?? 50)) / 100;
     const fy = Math.max(0, Math.min(100, opts.focusY ?? 50)) / 100;
-    const dx = (w - dw) * fx;
-    const dy = (h - dh) * fy;
-    ctx.drawImage(img, dx, dy, dw, dh);
+    ctx.drawImage(img, (w - dw) * fx, (h - dh) * fy, dw, dh);
   } else {
     ctx.drawImage(img, -pad, -pad, w + pad * 2, h + pad * 2);
   }
@@ -746,10 +1147,10 @@ async function renderProcessedWebp(
   return { ext: '.webp', base64: b64, uri: dataUrl };
 }
 
-async function uploadEncodedAsset(title: string, finalExt: '.png' | '.jpg' | '.jpeg' | '.webp' | '.svg', b64: string, uri: string, forceApply = false): Promise<void> {
+async function uploadEncodedAsset(title: string, finalExt: '.png' | '.jpg' | '.jpeg' | '.webp' | '.svg', b64: string, uri: string, forceApply = false, switchAfter = true): Promise<LibraryAsset> {
   let asset: LibraryAsset;
   if (b64.length <= DIRECT_UPLOAD_B64_LIMIT) {
-    uploadProgress = { active: true, pct: 75 };
+    uploadProgress = { ...uploadProgress, active: true, pct: 75 };
     renderWorkspace();
     const res = await callServer<{ asset: LibraryAsset; library: LibraryAsset[] }>('app_upload_direct', { title, ext: finalExt, base64: b64 });
     asset = res.asset;
@@ -758,7 +1159,7 @@ async function uploadEncodedAsset(title: string, finalExt: '.png' | '.jpg' | '.j
     const total = Math.ceil(b64.length / CHUNK_B64_SIZE);
     const st = await callServer<{ uploadId: string }>('app_upload_start', { title, ext: finalExt, totalChunks: total });
     for (let i = 0; i < total; i++) {
-      uploadProgress = { active: true, pct: Math.round(30 + ((i + 1) / total) * 62) };
+      uploadProgress = { ...uploadProgress, active: true, pct: Math.round(30 + ((i + 1) / total) * 62) };
       renderWorkspace();
       await callServer('app_upload_chunk', { uploadId: st.uploadId, index: i, chunkBase64: b64.slice(i * CHUNK_B64_SIZE, (i + 1) * CHUNK_B64_SIZE) });
     }
@@ -768,7 +1169,9 @@ async function uploadEncodedAsset(title: string, finalExt: '.png' | '.jpg' | '.j
   }
 
   assetCache.set(asset.src, uri);
-  if ((forceApply || uploadOptions.applyNow) && state) {
+  if ((forceApply || (switchAfter && uploadOptions.applyNow)) && state) {
+    snapshotForCompare();
+    recordLocalRecent(asset.src);
     if (state.linked) { await action({ action: 'stopLive' }); state.linked = false; }
     const t = { ...getEditingTheme() };
     t.wallpapers = {
@@ -783,38 +1186,64 @@ async function uploadEncodedAsset(title: string, finalExt: '.png' | '.jpg' | '.j
     setEditingTheme(t);
     await persistThemes(`已应用「${asset.title}」`, true);
     void syncSidebarRasterIfNeeded(true);
-  } else {
+  } else if (switchAfter) {
     toast(`已加入画廊「${asset.title}」`);
   }
-  activeTab = 'gallery';
-  galleryFilter = 'all';
+  if (switchAfter) {
+    activeTab = 'gallery';
+    galleryFilter = 'all';
+  }
+  return asset;
 }
 
 function clearPendingPhoto(): void {
   if (pendingPhoto) { URL.revokeObjectURL(pendingPhoto.objectUrl); pendingPhoto = null; }
 }
 
-async function handleSelectedFile(file: File): Promise<void> {
+async function handleSelectedFiles(fileList: FileList | File[]): Promise<void> {
+  const files = Array.from(fileList);
+  if (!files.length) return;
+  if (files.length === 1) {
+    await handleSingleFile(files[0], false);
+    return;
+  }
+  // Multi-file batch import!
+  let imported = 0;
+  try {
+    for (let i = 0; i < files.length; i++) {
+      uploadProgress = { active: true, pct: Math.round(((i + 0.3) / files.length) * 100), label: `正在批量导入 ${i + 1} / ${files.length}…` };
+      renderWorkspace();
+      const ok = await handleSingleFile(files[i], true, i === files.length - 1);
+      if (ok) imported++;
+    }
+    if (imported > 0) toast(`已批量导入 ${imported} 张壁纸`);
+  } finally {
+    uploadProgress = { active: false, pct: 0, label: '' };
+    syncAll();
+  }
+}
+
+async function handleSingleFile(file: File, skipStudio = false, isLastInBatch = true): Promise<boolean> {
   const m = file.name.toLowerCase().match(/\.(png|jpe?g|webp|svg)$/);
   const origExt = m ? (`.${m[1]}` as '.png' | '.jpg' | '.jpeg' | '.webp' | '.svg') : (file.type === 'image/png' ? '.png' : file.type === 'image/webp' ? '.webp' : file.type === 'image/jpeg' ? '.jpg' : null);
-  if (!origExt) { toast('仅支持 PNG · JPG · WebP · SVG', true); return; }
+  if (!origExt) { if (!skipStudio) toast('仅支持 PNG · JPG · WebP · SVG', true); return false; }
+
   const title = (file.name && file.name.replace(/\.[^.]+$/, '')) || `剪贴板壁纸-${new Date().toTimeString().slice(0, 5).replace(':', '')}`;
   const buf = await file.arrayBuffer();
   const isStaticRaster = origExt !== '.svg' && !(origExt === '.webp' && isAnimWebp(buf));
 
-  if (isStaticRaster && uploadOptions.tuneBeforeUpload) {
+  if (!skipStudio && isStaticRaster && uploadOptions.tuneBeforeUpload) {
     clearPendingPhoto();
     pendingPhoto = { file, objectUrl: URL.createObjectURL(file), title, blur: 0, dim: 0, zoom: 1, focusX: 50, focusY: 50, filter: 'none' };
     activeTab = 'upload';
     uploadSubTab = 'file';
     syncChrome();
     renderWorkspace();
-    return;
+    return true;
   }
 
   try {
-    uploadProgress = { active: true, pct: 20 };
-    renderWorkspace();
+    if (!skipStudio) { uploadProgress = { active: true, pct: 20, label: '' }; renderWorkspace(); }
     let finalExt = origExt, b64 = '', uri = '';
     if (origExt === '.svg') {
       if (buf.byteLength > MAX_SVG_BYTES) throw new Error('SVG 需 ≤ 512 KiB');
@@ -831,12 +1260,16 @@ async function handleSelectedFile(file: File): Promise<void> {
       const mime = origExt === '.png' ? 'image/png' : origExt === '.webp' ? 'image/webp' : 'image/jpeg';
       uri = `data:${mime};base64,${b64}`;
     }
-    await uploadEncodedAsset(title, finalExt, b64, uri);
+    await uploadEncodedAsset(title, finalExt, b64, uri, false, isLastInBatch);
+    return true;
   } catch (err) {
     toast(err instanceof Error ? err.message : String(err), true);
+    return false;
   } finally {
-    uploadProgress = { active: false, pct: 0 };
-    syncAll();
+    if (!skipStudio) {
+      uploadProgress = { active: false, pct: 0, label: '' };
+      syncAll();
+    }
   }
 }
 
@@ -844,7 +1277,7 @@ async function commitPendingPhoto(): Promise<void> {
   if (!pendingPhoto) return;
   const p = pendingPhoto;
   try {
-    uploadProgress = { active: true, pct: 25 };
+    uploadProgress = { active: true, pct: 25, label: '' };
     renderWorkspace();
     const opt = await renderProcessedWebp(p.objectUrl, { blur: p.blur, dim: p.dim, filter: p.filter, zoom: p.zoom, focusX: p.focusX, focusY: p.focusY });
     clearPendingPhoto();
@@ -852,7 +1285,7 @@ async function commitPendingPhoto(): Promise<void> {
   } catch (err) {
     toast(err instanceof Error ? err.message : String(err), true);
   } finally {
-    uploadProgress = { active: false, pct: 0 };
+    uploadProgress = { active: false, pct: 0, label: '' };
     syncAll();
   }
 }
@@ -863,13 +1296,13 @@ async function commitGeneratedWallpaper(): Promise<void> {
   const uri = `data:image/svg+xml;base64,${b64}`;
   if (isStandalone) { toast(`演示模式：已生成「${genConfig.title || '定制氛围'}」`); return; }
   try {
-    uploadProgress = { active: true, pct: 40 };
+    uploadProgress = { active: true, pct: 40, label: '' };
     renderWorkspace();
     await uploadEncodedAsset(genConfig.title.trim() || '定制氛围', '.svg', b64, uri, true);
   } catch (err) {
     toast(err instanceof Error ? err.message : String(err), true);
   } finally {
-    uploadProgress = { active: false, pct: 0 };
+    uploadProgress = { active: false, pct: 0, label: '' };
     syncAll();
   }
 }
@@ -895,36 +1328,98 @@ async function importRemoteUrl(url: string): Promise<void> {
   } catch (err) { toast(err instanceof Error ? err.message : String(err), true); }
 }
 
+// ============================================================================
+// Three Global Discovery Feeds: Bing 4K · World Art Museum · Wikimedia POTD
+// ============================================================================
+async function loadDiscoverFeed(force = false): Promise<void> {
+  if (discoverSource === 'bing') return loadBingDiscover(force);
+  if (discoverSource === 'artic') return loadArticDiscover(force);
+  return loadWikiDiscover(force);
+}
+
 async function loadBingDiscover(force = false): Promise<void> {
   if (isStandalone) {
     bingList = [
-      { id: '0', date: '2026-12-29', title: '极光下的冰原倒影', story: '冰岛北境冬季极光与静谧冰湖 · 必应每日 4K 精选示例' },
+      { id: '0', date: '2026-12-29', title: '极光下的冰原星岸', story: '北境极夜流光与静谧冰海 · 必应每日 4K 精选' },
       { id: '1', date: '2026-12-28', title: '云海之上的孤峰日出', story: '高山晨雾与清透晴空 · 4K UHD 实景摄影' },
       { id: '2', date: '2026-12-27', title: '赤霞富士与绯色云海', story: '日落时分的富士雪冠与漫天红霞' },
       { id: '3', date: '2026-12-26', title: '深林晨雾与松影', story: '北欧针叶林间流动的清晨薄雾' },
       { id: '4', date: '2026-12-25', title: '雪夜孤树', story: '静谧冬夜里的银白旷野与孤树剪影' },
       { id: '5', date: '2026-12-24', title: '碧海晴沙', story: '清澈薄荷蓝海岸与细软白浪' },
     ];
-    const demoSrcs = ['preset-starry-coast', 'preset-cloud-sea', 'preset-crimson-fuji', 'preset-mist-pines', 'preset-winter-tree', 'preset-turquoise-beach'];
-    demoSrcs.forEach((s, i) => bingThumbCache.set(String(i), `../assets/${s}.webp`));
+    ['preset-starry-coast', 'preset-cloud-sea', 'preset-crimson-fuji', 'preset-mist-pines', 'preset-winter-tree', 'preset-turquoise-beach']
+      .forEach((s, i) => bingThumbCache.set(String(i), `../assets/${s}.webp`));
     return;
   }
   if (force) bingList = undefined;
   if (activeTab === 'discover') renderWorkspace();
+  try { bingList = (await action({ action: 'bingFeed', force })).items || []; }
+  catch (e) { bingList = []; toast(String(e), true); }
+  if (activeTab === 'discover') renderWorkspace();
+}
+
+async function loadArticDiscover(force = false): Promise<void> {
+  const queryTopic = articCustomQuery.trim() || articTopic;
+  if (isStandalone) {
+    articList = [
+      { id: 'a0', title: 'Water Lilies · 睡莲池影', artist: 'Claude Monet · 克劳德·莫奈', date: '1906 · 芝加哥艺术学院 CC0 馆藏' },
+      { id: 'a1', title: '神奈川冲浪里 · 富岳三十六景', artist: 'Katsushika Hokusai · 葛饰北斋', date: '1831 · 浮世绘木版画真迹' },
+      { id: 'a2', title: 'Nocturne in Blue and Gold · 蓝金夜曲', artist: 'James McNeill Whistler', date: '1875 · 印象主义夜色馆藏' },
+      { id: 'a3', title: '千里烟波 · 青绿设色山水卷', artist: '东方古典馆藏雅集', date: '宋元矿物青绿山水意境' },
+      { id: 'a4', title: 'Starry Harbour · 星夜港湾印象', artist: 'Post-Impressionist Collection', date: '1889 · 公共领域油画典藏' },
+      { id: 'a5', title: 'Morning Mist at Giverny · 吉维尼晨雾', artist: 'Claude Monet · 克劳德·莫奈', date: '1897 · 芝加哥艺术学院 CC0' },
+    ];
+    const demoFiles = [
+      '../assets/preset-amber-canopy.webp',
+      '../assets/preset-turquoise-beach.webp',
+      '../assets/preset-starry-coast.webp',
+      '../assets/preset-anim-qinglv-ink.svg',
+      '../assets/preset-crimson-fuji.webp',
+      '../assets/preset-mist-pines.webp',
+    ];
+    demoFiles.forEach((u, i) => articThumbCache.set(`a${i}`, u));
+    return;
+  }
+  if (force) articList = undefined;
+  if (activeTab === 'discover') renderWorkspace();
   try {
-    bingList = (await action({ action: 'bingFeed', force })).items || [];
+    articList = (await action({ action: 'articFeed', topic: queryTopic, force })).items || [];
   } catch (e) {
-    bingList = [];
+    articList = [];
     toast(String(e), true);
   }
   if (activeTab === 'discover') renderWorkspace();
 }
 
-async function applyBingWallpaper(id: string): Promise<void> {
-  if (isStandalone) { toast('演示模式：已应用必应 4K 每日壁纸'); return; }
+async function loadWikiDiscover(force = false): Promise<void> {
+  if (isStandalone) {
+    wikiList = [
+      { id: 'w0', date: '2026-12-29', title: '阿尔卑斯冰川银河拱桥', story: '维基共享资源年度获奖天文摄影 · 零压缩纯净景深' },
+      { id: 'w1', date: '2026-12-28', title: '京都岚山竹林晨光', story: '清晨斜阳穿透修竹薄雾 · 维基每日精选摄影' },
+      { id: 'w2', date: '2026-12-27', title: '挪威罗弗敦峡湾极夜微澜', story: '北极圈冬季静谧海湾与雪峰倒影' },
+      { id: 'w3', date: '2026-12-26', title: '纳米布红沙漠晨曦光影', story: '大地几何曲线与金色晨光交织' },
+      { id: 'w4', date: '2026-12-25', title: '多洛米蒂秋日金松云海', story: '意大利北部山谷秋色与流动云瀑' },
+    ];
+    ['preset-deep-cosmos', 'preset-mist-pines', 'preset-winter-tree', 'preset-desert-dune', 'preset-cloud-sea']
+      .forEach((s, i) => wikiThumbCache.set(`w${i}`, `../assets/${s}.webp`));
+    return;
+  }
+  if (force) wikiList = undefined;
+  if (activeTab === 'discover') renderWorkspace();
+  try { wikiList = (await action({ action: 'wikiFeed', force })).items || []; }
+  catch (e) { wikiList = []; toast(String(e), true); }
+  if (activeTab === 'discover') renderWorkspace();
+}
+
+async function applyDiscoverItem(kind: DiscoverSource, id: string): Promise<void> {
+  if (isStandalone) {
+    toast(kind === 'artic' ? '演示模式：已应用世界艺术馆大师名作' : kind === 'wiki' ? '演示模式：已应用维基获奖摄影' : '演示模式：已应用必应 4K 每日壁纸');
+    return;
+  }
   try {
-    toast('正在获取必应 4K 高清原图…');
-    const res = await action({ action: 'bingApply', id });
+    toast(kind === 'artic' ? '正在获取世界艺术馆高清原画…' : kind === 'wiki' ? '正在获取维基精选高清摄影…' : '正在获取必应 4K 高清原图…');
+    const actName = kind === 'artic' ? 'articApply' : kind === 'wiki' ? 'wikiApply' : 'bingApply';
+    const res = await action({ action: actName, id, ...(kind === 'artic' ? { topic: articCustomQuery.trim() || articTopic } : {}) });
     if (state) state.library = res.library;
     await selectCustom(res.asset.src, res.asset.title);
     syncChrome();
@@ -956,6 +1451,7 @@ async function applyFormula(key: string): Promise<void> {
   if (!state) return;
   const f = FORMULAS.find((x) => x.key === key);
   if (!f) return;
+  snapshotForCompare();
   const t = { ...getEditingTheme(), wallpapers: { ...getEditingTheme().wallpapers } };
   if (t.wallpapers.home?.src) t.wallpapers.home = { ...t.wallpapers.home, opacity: f.home };
   if (t.wallpapers.chat?.src) t.wallpapers.chat = { ...t.wallpapers.chat, opacity: f.chat };
@@ -978,14 +1474,23 @@ async function selectPreset(presetId: string): Promise<void> {
   if (!state) return;
   const preset = state.presets.find((p) => p.id === presetId);
   if (!preset) return;
+  peekTheme = null;
+  peekTitle = '';
+  activeTint = 'natural';
+  snapshotForCompare();
+  recordLocalRecent(preset.id);
   if (state.linked) { await action({ action: 'stopLive' }); state.linked = false; }
   if (autoSaveTimer) { window.clearTimeout(autoSaveTimer); autoSaveTimer = null; isSaving = false; }
 
-  // Optimistic instant visual feedback BEFORE server roundtrip!
+  const prevCol = state.darkTheme.wallpapers?.chatColumn;
   const builtDark = buildThemeFromPreset(preset, state.themeLabel, 'dark');
   const builtLight = buildThemeFromPreset(preset, state.themeLabel, 'light');
   builtDark.seeds = preserveSurfaceAlpha(builtDark.seeds, state.darkTheme.seeds);
   builtLight.seeds = preserveSurfaceAlpha(builtLight.seeds, state.lightTheme.seeds);
+  if (prevCol?.src?.includes('wp-colveil-')) {
+    builtDark.wallpapers = { ...builtDark.wallpapers, chatColumn: prevCol };
+    builtLight.wallpapers = { ...builtLight.wallpapers, chatColumn: prevCol };
+  }
   if (state.syncGlobal) { state.darkTheme = builtDark; state.lightTheme = builtLight; }
   else if (activeMode === 'dark') state.darkTheme = builtDark;
   else state.lightTheme = builtLight;
@@ -1013,6 +1518,11 @@ async function selectPreset(presetId: string): Promise<void> {
 
 async function selectCustom(src: string, title: string, levels?: number[]): Promise<void> {
   if (!state) return;
+  peekTheme = null;
+  peekTitle = '';
+  activeTint = 'natural';
+  snapshotForCompare();
+  recordLocalRecent(src);
   if (state.linked) { await action({ action: 'stopLive' }); state.linked = false; }
   const t = { ...getEditingTheme() };
   t.wallpapers = {
@@ -1052,6 +1562,25 @@ function getCurrentGalleryEntries(): LightboxEntry[] {
   const q = galleryQuery.trim().toLowerCase();
   const matches = (text: string) => !q || text.toLowerCase().includes(q);
   const custom = state.library.filter((a) => !a.builtin);
+
+  if (galleryFilter === 'recent') {
+    const out: LightboxEntry[] = [];
+    for (const tok of state.recent || []) {
+      const pr = state.presets.find((p) => p.id === tok);
+      if (pr) {
+        if (!matchesColorTone(pr, colorFilter)) continue;
+        if (!matches(`${pr.title} ${pr.subtitle}`)) continue;
+        out.push({ kind: 'preset', id: pr.id, src: pr.src, title: pr.title, subtitle: pr.subtitle });
+      } else {
+        const cu = custom.find((a) => a.src === tok);
+        if (cu && colorFilter === 'all' && matches(cu.title)) {
+          out.push({ kind: 'custom', id: cu.src, src: cu.src, title: cu.title, subtitle: '我的自定义壁纸' });
+        }
+      }
+    }
+    return out;
+  }
+
   const showCustom = galleryFilter === 'all' || galleryFilter === 'custom' || galleryFilter === 'favorites';
   const out: LightboxEntry[] = [];
   if (showCustom && colorFilter === 'all') {
@@ -1075,6 +1604,16 @@ function getCurrentGalleryEntries(): LightboxEntry[] {
     out.push({ kind: 'preset', id: p.id, src: p.src, title: p.title, subtitle: p.subtitle });
   }
   return out;
+}
+
+function getDiscoverLightboxEntries(): LightboxEntry[] {
+  if (discoverSource === 'artic' && articList?.length) {
+    return articList.map((a) => ({ kind: 'artic', id: a.id, title: a.title, subtitle: `${a.artist} · ${a.date}` }));
+  }
+  if (discoverSource === 'wiki' && wikiList?.length) {
+    return wikiList.map((w) => ({ kind: 'wiki', id: w.id, title: w.title, subtitle: `${w.date} · ${w.story}` }));
+  }
+  return (bingList || []).map((b) => ({ kind: 'bing', id: b.id, title: b.title, subtitle: `${b.date} · ${b.story}` }));
 }
 
 function openLightbox(entries: LightboxEntry[], startIdx = 0): void {
@@ -1104,11 +1643,13 @@ function openLightbox(entries: LightboxEntry[], startIdx = 0): void {
     const item = entries[idx];
     h3.textContent = item.title;
     p.textContent = `${item.subtitle} · ${idx + 1} / ${entries.length}`;
-    if (item.kind === 'bing') {
+    if (item.kind === 'bing' || item.kind === 'artic' || item.kind === 'wiki') {
       favBtn.style.display = 'none';
       img.style.opacity = '0.35';
-      const uri = bingThumbCache.get(item.id) || (await action({ action: 'bingThumb', id: item.id }).then((r) => r.dataUri).catch(() => ''));
-      if (uri) { bingThumbCache.set(item.id, uri); img.src = uri; }
+      const cache = item.kind === 'artic' ? articThumbCache : item.kind === 'wiki' ? wikiThumbCache : bingThumbCache;
+      const actName = item.kind === 'artic' ? 'articThumb' : item.kind === 'wiki' ? 'wikiThumb' : 'bingThumb';
+      const uri = cache.get(item.id) || (await action({ action: actName, id: item.id }).then((r) => r.dataUri).catch(() => ''));
+      if (uri) { cache.set(item.id, uri); img.src = uri; }
       img.style.opacity = '1';
     } else {
       favBtn.style.display = '';
@@ -1127,7 +1668,7 @@ function openLightbox(entries: LightboxEntry[], startIdx = 0): void {
   dlg.querySelector('[data-close]')!.addEventListener('click', () => dlg.close());
   favBtn.onclick = () => {
     const item = entries[idx];
-    if (item.kind !== 'bing') void toggleFavorite(item.id).then(() => void show());
+    if (item.kind === 'preset' || item.kind === 'custom') void toggleFavorite(item.id).then(() => void show());
   };
   applyBtn.onclick = async () => {
     const item = entries[idx];
@@ -1136,22 +1677,119 @@ function openLightbox(entries: LightboxEntry[], startIdx = 0): void {
     try {
       if (item.kind === 'preset') await selectPreset(item.id);
       else if (item.kind === 'custom' && item.src) await selectCustom(item.src, item.title);
-      else if (item.kind === 'bing') await applyBingWallpaper(item.id);
+      else await applyDiscoverItem(item.kind, item.id);
       dlg.close();
     } finally {
       applyBtn.disabled = false;
       applyBtn.textContent = '设为壁纸';
     }
   };
-  const onKey = (e: KeyboardEvent) => {
+  dlg.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
-  };
-  dlg.addEventListener('keydown', onKey);
+  });
   dlg.onclose = () => dlg.remove();
   document.body.append(dlg);
   dlg.showModal();
   void show();
+}
+
+function openSaveSchemeModal(): void {
+  if (!state) return;
+  const homeSrc = getEditingTheme().wallpapers?.home?.src || '';
+  const defTitle = state.library.find((a) => a.src === homeSrc)?.title || '我的绘境方案';
+  const dlg = document.createElement('dialog');
+  dlg.className = 'mini-modal';
+  dlg.innerHTML = `<h3>保存当前方案</h3>
+    <p style="margin:0 0 10px;font-size:12.5px;color:var(--ink-2);">将完整保存当前壁纸、三层透明度、侧栏毛玻璃、阅读护眼纱与全部配色，换图后可一键无损还原。</p>
+    <input class="input" type="text" maxlength="32" value="${esc(defTitle)}" placeholder="给方案起个名字…"/>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-cancel>取消</button>
+      <button type="button" class="btn btn-cta" data-ok>保存方案</button>
+    </div>`;
+  const inp = dlg.querySelector<HTMLInputElement>('input')!;
+  dlg.querySelector('[data-cancel]')!.addEventListener('click', () => dlg.close());
+  const submit = async () => {
+    const name = inp.value.trim() || defTitle;
+    if (isStandalone) {
+      const t = getEditingTheme();
+      const fake: SavedScheme = {
+        id: `demo-${Date.now()}`,
+        name,
+        thumbSrc: homeSrc,
+        summary: `首页 ${Math.round((t.wallpapers?.home?.opacity ?? 0.92) * 100)}% · 对话 ${Math.round((t.wallpapers?.chat?.opacity ?? 0.18) * 100)}%`,
+        createdAt: new Date().toISOString(),
+        syncGlobal: state!.syncGlobal,
+        darkTheme: JSON.parse(JSON.stringify(state!.darkTheme)),
+        lightTheme: JSON.parse(JSON.stringify(state!.lightTheme)),
+        sidebarVeil: !!state!.sidebarVeil,
+        sidebarOpacity: state!.sidebarOpacity ?? 24,
+        sidebarWidth: state!.sidebarWidth ?? 260,
+        sidebarBlur: state!.sidebarBlur ?? 12,
+        sidebarMode: state!.sidebarMode || 'always',
+      };
+      state!.savedSchemes = [fake, ...(state!.savedSchemes || [])];
+      dlg.close();
+      toast(`已保存方案「${name}」`);
+      if (activeTab === 'customize') renderWorkspace();
+      return;
+    }
+    try {
+      const res = await action({ action: 'saveScheme', title: name });
+      if (state && Array.isArray(res.savedSchemes)) state.savedSchemes = res.savedSchemes;
+      dlg.close();
+      toast(`已保存方案「${name}」，随时可在「微调 › 我的方案」一键还原`);
+      if (activeTab === 'customize') renderWorkspace();
+    } catch (e) { toast(String(e), true); }
+  };
+  dlg.querySelector('[data-ok]')!.addEventListener('click', () => void submit());
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') void submit(); });
+  dlg.onclose = () => dlg.remove();
+  document.body.append(dlg);
+  dlg.showModal();
+  inp.select();
+}
+
+async function applySavedScheme(id: string): Promise<void> {
+  if (!state) return;
+  snapshotForCompare();
+  const found = (state.savedSchemes || []).find((s) => s.id === id);
+  if (isStandalone && found) {
+    state.darkTheme = JSON.parse(JSON.stringify(found.darkTheme));
+    state.lightTheme = JSON.parse(JSON.stringify(found.lightTheme));
+    state.sidebarVeil = found.sidebarVeil;
+    state.sidebarOpacity = found.sidebarOpacity;
+    state.sidebarBlur = found.sidebarBlur;
+    toast(`已还原方案「${found.name}」`);
+    syncAll();
+    return;
+  }
+  try {
+    const res = await action({ action: 'applyScheme', id });
+    state = { ...state, ...res };
+    syncActiveCards();
+    syncChrome();
+    syncPreview();
+    if (activeTab === 'customize') renderWorkspace();
+    toast(`已一键还原方案「${res.appliedScheme || found?.name || ''}」`);
+    void syncSidebarRasterIfNeeded(true);
+  } catch (e) { toast(String(e), true); }
+}
+
+async function deleteSavedScheme(id: string): Promise<void> {
+  if (!state) return;
+  if (isStandalone) {
+    state.savedSchemes = (state.savedSchemes || []).filter((s) => s.id !== id);
+    renderWorkspace();
+    toast('已删除方案');
+    return;
+  }
+  try {
+    const res = await action({ action: 'deleteScheme', id });
+    if (Array.isArray(res.savedSchemes)) state.savedSchemes = res.savedSchemes;
+    renderWorkspace();
+    toast('已删除方案');
+  } catch (e) { toast(String(e), true); }
 }
 
 function openRenameModal(src: string, currentTitle: string): void {
@@ -1184,14 +1822,14 @@ async function openSnapshotModal(mode: 'export' | 'import'): Promise<void> {
     let text = '';
     try { text = isStandalone ? JSON.stringify({ schema: 'wallpaper-studio-recipe/v2', demo: true }, null, 2) : (await action({ action: 'exportSnapshot' })).snapshot; }
     catch (e) { toast(String(e), true); return; }
-    dlg.innerHTML = `<h3>导出工坊配方</h3><textarea readonly></textarea><div class="modal-actions"><button type="button" class="btn" data-copy>复制 JSON</button><button type="button" class="btn btn-cta" data-close>完成</button></div>`;
+    dlg.innerHTML = `<h3>导出流光绘境配方</h3><textarea readonly></textarea><div class="modal-actions"><button type="button" class="btn" data-copy>复制 JSON</button><button type="button" class="btn btn-cta" data-close>完成</button></div>`;
     const ta = dlg.querySelector('textarea')!; ta.value = text;
     dlg.querySelector('[data-copy]')!.addEventListener('click', () => {
       void navigator.clipboard?.writeText(text).then(() => toast('已复制到剪贴板')).catch(() => { ta.select(); toast('请按 Ctrl+C 复制'); });
     });
     dlg.querySelector('[data-close]')!.addEventListener('click', () => dlg.close());
   } else {
-    dlg.innerHTML = `<h3>导入工坊配方</h3><textarea placeholder="粘贴导出的 Wallpaper Studio v2 JSON…"></textarea><div class="modal-actions"><button type="button" class="btn" data-close>取消</button><button type="button" class="btn btn-cta" data-apply>导入并应用</button></div>`;
+    dlg.innerHTML = `<h3>导入流光绘境配方</h3><textarea placeholder="粘贴导出的 JSON 配方…"></textarea><div class="modal-actions"><button type="button" class="btn" data-close>取消</button><button type="button" class="btn btn-cta" data-apply>导入并应用</button></div>`;
     const ta = dlg.querySelector('textarea')!;
     dlg.querySelector('[data-close]')!.addEventListener('click', () => dlg.close());
     dlg.querySelector('[data-apply]')!.addEventListener('click', async () => {
@@ -1248,10 +1886,15 @@ function syncActiveCards(): void {
     const cardSrc = card.dataset.src || card.dataset.presetSrc;
     card.classList.toggle('active', cardSrc === activeHomeSrc);
   });
+  const recChip = document.querySelector<HTMLElement>('.chip[data-v="recent"]');
+  if (recChip) {
+    const rCnt = (state.recent || []).length;
+    recChip.innerHTML = `${labels.recent}${rCnt > 0 ? `<em>${rCnt}</em>` : ''}`;
+  }
 }
 
 // ============================================================================
-// Pure Minimal Renderers
+// Pure Ethereal Renderers
 // ============================================================================
 function esc(s: string): string {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -1262,7 +1905,8 @@ function sw(checked: boolean, attrs: string): string {
 }
 
 function renderPreviewHtml(): string {
-  const t = getEditingTheme();
+  const realTheme = getEditingTheme();
+  const t = getDisplayTheme();
   const s = t.seeds;
   const wp = t.wallpapers || {};
   const homeSrc = wp.home?.src;
@@ -1282,7 +1926,11 @@ function renderPreviewHtml(): string {
   const borderCol = s.border || 'rgba(148,163,184,0.18)';
   const cardBorder = s.cardBorder || borderCol;
   const visualDark = isDarkColor(s.background);
-  const chatBlurOn = Boolean(chatSrc && chatSrc.includes('wp-chatblur-'));
+  const chatBlurOn = Boolean(realTheme.wallpapers?.chat?.src?.includes('wp-chatblur-'));
+  const colVeilOn = Boolean(realTheme.wallpapers?.chatColumn?.src?.includes('wp-colveil-'));
+
+  const fgRatio = ratio(s.foreground, s.background);
+  const eyeWarn = fgRatio < 6.5 || ((wp.chat?.opacity ?? 0.2) > 0.42 && !colVeilOn);
 
   const paneContent =
     previewView === 'home'
@@ -1295,26 +1943,34 @@ function renderPreviewHtml(): string {
            </div>
          </div>`
       : `<img class="stage-img" data-asset-src="${esc(chatSrc || '')}" src="${esc(chatUri || '')}" style="opacity:${chatUri ? (wp.chat?.opacity ?? 1) : 0};image-rendering:${wp.chat?.rendering === 'pixelated' ? 'pixelated' : 'auto'};" alt=""/>
-         ${colSrc ? `<div class="stage-col-layer"><img data-asset-src="${esc(colSrc)}" src="${esc(colUri || '')}" style="opacity:${colUri ? (wp.chatColumn?.opacity ?? 1) : 0};" alt=""/></div>` : ''}
+         ${colSrc ? `<div class="stage-col-layer"><img data-asset-src="${esc(colSrc)}" src="${esc(colUri || '')}" style="opacity:${colUri ? (wp.chatColumn?.opacity ?? 0.92) : 0};" alt=""/></div>` : ''}
          <div class="stage-inner stage-chat-inner">
-           <div class="stage-bubble" style="background:${esc(cardBg)};border:1px solid ${esc(cardBorder)};color:${esc(s.foreground)};">侧栏与主窗融为一体，静谧工作</div>
+           <div class="stage-bubble" style="background:${esc(cardBg)};border:1px solid ${esc(cardBorder)};color:${esc(s.foreground)};">流光入窗，心神宁静，阅读亦清透分明</div>
            <div class="stage-reply" style="color:${esc(s.foreground)};">
-             氛围预览 · <code style="color:${esc(s.codeForeground)};">${esc(state!.themeLabel)}</code>
-             <div class="stage-code"><span style="color:${esc(t.syntax?.keyword || s.primary)};">opacity</span>: <span style="color:${esc(t.syntax?.number || s.codeForeground)};">${wp.chat?.opacity ?? 0.18}</span></div>
+             绘境预览 · <code style="color:${esc(s.codeForeground)};">${esc(state!.themeLabel)}</code>
+             <div class="stage-code"><span style="color:${esc(t.syntax?.keyword || s.primary)};">const</span> <span style="color:${esc(t.syntax?.variable || s.foreground)};">lumina</span> = { <span style="color:${esc(t.syntax?.property || s.codeForeground)};">veil</span>: <span style="color:${esc(t.syntax?.number || s.primary)};">${(wp.chat?.opacity ?? 0.18).toFixed(2)}</span> };</div>
            </div>
          </div>`;
 
-  const homeOp = wp.home?.opacity ?? 0.92;
-  const chatOp = wp.chat?.opacity ?? 0.18;
+  const realWp = realTheme.wallpapers || {};
+  const homeOp = realWp.home?.opacity ?? 0.92;
+  const chatOp = realWp.chat?.opacity ?? 0.18;
   const sideSrc = homeSrc || chatSrc;
   const sideUri = getCachedUri(sideSrc);
   if (sideSrc && !sideUri) enqueueAsset(sideSrc, true);
   const sbVeilOn = Boolean(state!.windows && state!.sidebarVeil && (state!.sidebarOpacity ?? 0) > 0);
-  const sbOpPct = state!.windows ? (state!.sidebarVeil ? (state!.sidebarOpacity ?? 24) : 0) : Math.round(splitHexAlpha(s.sidebar || s.background).alpha * 100);
+  const sbOpPct = state!.windows ? (state!.sidebarVeil ? (state!.sidebarOpacity ?? 24) : 0) : Math.round(splitHexAlpha(realTheme.seeds.sidebar || realTheme.seeds.background).alpha * 100);
   const sbPreviewOp = sbVeilOn ? (state!.sidebarOpacity ?? 24) / 100 : 0;
   const sbBlurPx = ((state!.sidebarBlur ?? 12) * 0.42).toFixed(1);
+  const slots = state!.sceneSlots || DEFAULT_SCENE_SLOTS;
+  const curTitle = peekTheme ? `灵犀预看 · ${peekTitle}` : isComparing ? '对比 · 上一方案' : (state!.library.find((a) => a.src === realWp.home?.src)?.title || '当前绘境');
 
   return `
+    <div class="scene-strip" role="group" aria-label="四大心流场景记忆槽">
+      ${slots.map((sl) => `<button type="button" class="scene-slot ${activeSlotId === sl.id ? 'active' : ''} ${armSceneSave ? 'arm-save' : ''}" data-act="scene-slot" data-id="${esc(sl.id)}" title="${armSceneSave ? `点击将当前全套氛围存入「${esc(sl.name)}」` : `一键切换「${esc(sl.name)}」心流场景`}">${armSceneSave ? `存入·${esc(sl.name)}` : esc(sl.name)}</button>`).join('')}
+      <button type="button" class="scene-save-toggle ${armSceneSave ? 'on' : ''}" data-act="arm-scene-save" title="将当前壁纸、透明度、护眼纱与色温存入任意场景槽">${armSceneSave ? '取消' : '+ 存入'}</button>
+    </div>
+
     <div class="stage" style="background:${esc(s.background)};">
       <div class="stage-side" style="background:${esc(sidebarBg)};border-right-color:${esc(borderCol)};">
         ${sideSrc ? `<img class="stage-side-img" data-asset-src="${esc(sideSrc)}" src="${esc(sideUri || '')}" style="opacity:${sideUri ? sbPreviewOp : 0};filter:blur(${sbBlurPx}px);" alt=""/>` : ''}
@@ -1325,7 +1981,12 @@ function renderPreviewHtml(): string {
         <span style="background:${esc(s.foreground)};"></span>
       </div>
       <div class="stage-pane" style="background:${esc(s.background)};">
-        <button type="button" class="expand" title="展开预览（或按空格键）">⛶ 展开</button>
+        <div class="stage-top-left">
+          <button type="button" class="stage-badge expand" title="全屏沉浸预览（Space）">⛶ 展开</button>
+          <button type="button" class="stage-badge ${eyeWarn ? 'warn' : ''}" data-act="eye-tune" title="实时 WCAG 正文可读性评分 · 点击一键智能护眼校准">${eyeWarn ? `⚠ ${fgRatio.toFixed(1)}:1 护眼校准` : `✦ 护眼 ${fgRatio.toFixed(1)}:1`}</button>
+          ${compareBeforeTheme ? `<button type="button" class="stage-badge" data-act="hold-compare" title="按住对比切换前的壁纸与配色（快捷键 \\）">⇄ 按住对比</button>` : ''}
+          ${peekTheme ? `<span class="stage-badge peeking">灵犀预看中</span>` : ''}
+        </div>
         <div class="stage-float-seg">
           <button type="button" data-act="pview" data-v="home" class="${previewView === 'home' ? 'on' : ''}">首页</button>
           <button type="button" data-act="pview" data-v="chat" class="${previewView === 'chat' ? 'on' : ''}">对话</button>
@@ -1335,35 +1996,51 @@ function renderPreviewHtml(): string {
     </div>
 
     <div class="quick-op">
-      ${(previewView === 'home' ? homeSrc : chatSrc)?.includes('preset-live-') ? '<span class="live-hint">预览内移动鼠标互动 · 桌面自动播放</span>' : ''}
+      ${(previewView === 'home' ? homeSrc : chatSrc)?.includes('preset-live-') ? '<span class="live-hint">预览内移动鼠标泛起灵动粒子 · 桌面自动流转</span>' : ''}
       <div class="quick-head">
-        <strong class="current-title">${esc(state!.library.find((a) => a.src === homeSrc)?.title || '当前壁纸')}</strong>
+        <div style="display:flex;align-items:center;gap:7px;min-width:0;">
+          <strong class="current-title" title="${esc(curTitle)}">${esc(curTitle)}</strong>
+          <button type="button" class="save-scheme-mini" data-act="save-scheme" title="保存当前整套壁纸、透明度、侧栏与配色方案，换图后可随时一键还原">+ 保存方案</button>
+        </div>
         <div class="formulas" aria-label="一键氛围配方">
           ${FORMULAS.map((f) => `<button type="button" class="formula-btn" data-act="formula" data-v="${f.key}" title="一键应用「${f.label}」配方">${f.label}</button>`).join('')}
         </div>
       </div>
       <div class="qo-row">
         <span class="qo-lbl">首页透明度</span>
-        <input class="range" type="range" min="0.05" max="1" step="0.01" value="${homeOp}" data-act="q-op" data-s="home" ${!wp.home?.src ? 'disabled' : ''}/>
-        <span class="pct" data-op-readout="home">${wp.home?.src ? `${Math.round(homeOp * 100)}%` : '关'}</span>
+        <input class="range" type="range" min="0.05" max="1" step="0.01" value="${homeOp}" data-act="q-op" data-s="home" ${!realWp.home?.src ? 'disabled' : ''}/>
+        <span class="pct" data-op-readout="home">${realWp.home?.src ? `${Math.round(homeOp * 100)}%` : '关'}</span>
       </div>
       <div class="qo-row">
         <span class="qo-lbl">对话透明度</span>
-        <input class="range" type="range" min="0.05" max="1" step="0.01" value="${chatOp}" data-act="q-op" data-s="chat" ${!wp.chat?.src ? 'disabled' : ''}/>
-        <span class="pct" data-op-readout="chat">${wp.chat?.src ? `${Math.round(chatOp * 100)}%` : '关'}</span>
+        <input class="range" type="range" min="0.05" max="1" step="0.01" value="${chatOp}" data-act="q-op" data-s="chat" ${!realWp.chat?.src ? 'disabled' : ''}/>
+        <span class="pct" data-op-readout="chat">${realWp.chat?.src ? `${Math.round(chatOp * 100)}%` : '关'}</span>
       </div>
       <div class="qo-row">
         <span class="qo-lbl">${state!.windows ? '侧栏透明度' : '侧栏底色'}</span>
         <input class="range" type="range" min="0" max="${state!.windows ? 55 : 100}" step="1" value="${sbOpPct}" data-act="q-sb" ${state!.windows && !sideSrc ? 'disabled' : ''}/>
         <span class="pct" data-op-readout="sidebar">${state!.windows ? (sbOpPct > 0 ? `${sbOpPct}%` : '关') : `${sbOpPct}%`}</span>
       </div>
+
+      <div class="tint-syntax-row">
+        <div class="tint-dots" role="group" aria-label="情绪色温染色">
+          <span class="tint-lbl">色温</span>
+          ${MOOD_TINTS.map((m) => `<button type="button" class="tdot ${activeTint === m.key ? 'on' : ''}" style="background:${m.dot};" data-act="mood-tint" data-v="${m.key}" title="${m.label}"></button>`).join('')}
+        </div>
+        <select class="syntax-select" data-act="syntax-preset" aria-label="代码语法高亮风格" title="独立切换代码高亮风格">
+          ${SYNTAX_PRESETS.map((sp) => `<option value="${sp.key}" ${activeSyntax === sp.key ? 'selected' : ''}>代码 · ${sp.label}</option>`).join('')}
+        </select>
+      </div>
+
       <div class="quick-pills">
-        <button type="button" class="pill-toggle ${chatBlurOn ? 'on' : ''}" data-act="chat-blur" title="首页保持高清，对话区自动切换为柔焦毛玻璃版提升阅读清晰度">
-          <span class="pill-dot"></span>对话柔焦版
+        <button type="button" class="pill-toggle ${chatBlurOn ? 'on' : ''}" data-act="chat-blur" title="首页保持高清，对话区自动切换为柔焦毛玻璃版">
+          <span class="pill-dot"></span>对话柔焦
         </button>
-        <button type="button" class="pill-toggle" data-act="open-lb-cur" title="全屏沉浸灯箱浏览（Space）">
-          ${IC.zoom}灯箱浏览
+        <button type="button" class="pill-toggle ${colVeilOn ? 'on' : ''}" data-act="col-veil" title="首创阅读护眼纱：仅在中间文字栏铺设羽化真丝薄纱，文字清透、两侧壁纸依旧呼吸">
+          <span class="pill-dot"></span>阅读护眼纱
         </button>
+        <button type="button" class="pill-toggle" data-act="export-wall" title="导出下载当前壁纸高清原图">${IC.download}导出</button>
+        ${state!.windows ? `<button type="button" class="pill-toggle" data-act="set-desktop" title="将当前壁纸同步设为 Windows 系统桌面壁纸">${IC.desktop}设为桌面</button>` : ''}
       </div>
     </div>
 
@@ -1378,8 +2055,10 @@ function renderGalleryTiles(): string {
 
   if (!entries.length) {
     const emptyText = galleryFilter === 'favorites'
-      ? '还没有收藏壁纸，悬停任意壁纸点击星标即可收藏'
-      : galleryQuery.trim() ? `未找到包含「${esc(galleryQuery.trim())}」的壁纸` : '当前筛选下暂无壁纸';
+      ? '还没有收藏壁纸，悬停任意壁纸点击星标即可珍藏'
+      : galleryFilter === 'recent'
+        ? '尚无最近切换记录，点击任意壁纸即可留存足迹'
+        : galleryQuery.trim() ? `未找到包含「${esc(galleryQuery.trim())}」的壁纸` : '当前筛选下暂无壁纸';
     return `<div class="empty-note">${emptyText}</div>`;
   }
 
@@ -1413,82 +2092,159 @@ function renderGalleryTiles(): string {
       </div>`;
   }).join('');
 
-  return `${cards}${!galleryQuery.trim() && colorFilter === 'all' ? `<button type="button" class="photo-add" data-act="tab" data-v="discover">${IC.spark}<span>必应每日 4K 大片</span></button>` : ''}`;
+  return `${cards}${!galleryQuery.trim() && colorFilter === 'all' && galleryFilter !== 'recent' ? `<button type="button" class="photo-add" data-act="tab" data-v="discover">${IC.spark}<span>探索世界名画与 4K 大片</span></button>` : ''}`;
 }
 
 function renderGallery(): string {
   const allPresets = state!.presets;
   const custom = state!.library.filter((a) => !a.builtin);
   const favCount = (state!.favorites || []).length;
+  const recCount = (state!.recent || []).length;
   return `
     <div class="gallery-toolbar">
       <div class="search-row">
         <span class="search-ic">${IC.search}</span>
-        <input id="gallerySearch" class="search-input" type="search" value="${esc(galleryQuery)}" placeholder="搜索壁纸名称、风格，或 Ctrl+V 直接粘贴图片…" aria-label="搜索壁纸"/>
+        <input id="gallerySearch" class="search-input" type="search" value="${esc(galleryQuery)}" placeholder="搜索意境、名称，或 Ctrl+V 直接粘贴图片…" aria-label="搜索壁纸"/>
         ${galleryQuery ? `<button type="button" class="search-clear" data-act="clear-search" aria-label="清空搜索">${IC.x}</button>` : ''}
       </div>
       <div class="color-dots" role="group" aria-label="按色系筛选">
         ${COLOR_DOTS.map((d) => `<button type="button" class="cdot ${d.key === 'all' ? 'cdot-all' : ''} ${colorFilter === d.key ? 'on' : ''}" ${d.bg ? `style="background:${d.bg};"` : ''} data-act="cfilter" data-v="${d.key}" title="${d.title}" aria-pressed="${colorFilter === d.key}"></button>`).join('')}
       </div>
+      <button type="button" class="peek-pill ${hoverPeekEnabled ? 'on' : ''}" data-act="toggle-peek" title="悬停灵犀预看：鼠标轻掠画廊卡片即可在右侧实时预演，无需点击写入">
+        ${IC.eye}灵犀预看
+      </button>
     </div>
     <div class="filter-bar">
-      ${filterOrder.map((key) => `<button type="button" class="chip ${galleryFilter === key ? 'on' : ''}" data-act="gfilter" data-v="${key}" aria-pressed="${galleryFilter === key}" title="拖动排序 · Alt + ← / →">${labels[key]}${key === 'all' ? `<em>${allPresets.length + custom.length}</em>` : key === 'favorites' && favCount > 0 ? `<em>${favCount}</em>` : ''}</button>`).join('')}
+      ${filterOrder.map((key) => {
+        const badge = key === 'all' ? `<em>${allPresets.length + custom.length}</em>` : key === 'favorites' && favCount > 0 ? `<em>${favCount}</em>` : key === 'recent' && recCount > 0 ? `<em>${recCount}</em>` : '';
+        return `<button type="button" class="chip ${galleryFilter === key ? 'on' : ''}" data-act="gfilter" data-v="${key}" aria-pressed="${galleryFilter === key}" title="拖动排序 · Alt + ← / →">${labels[key]}${badge}</button>`;
+      }).join('')}
     </div>
     <div class="gallery" tabindex="0" aria-label="壁纸列表" data-filter="${galleryFilter}"><div class="tiles">${renderGalleryTiles()}</div></div>
   `;
 }
 
 function renderDiscover(): string {
-  if (bingList === undefined) return `<p class="empty-note">正在连接必应全球每日 4K 图库…</p>`;
-  if (!bingList.length) {
-    return `<div class="empty-note">暂未获取到必应每日美图，请检查网络后重试<br/><br/><button type="button" class="btn" data-act="bing-refresh">重新加载</button></div>`;
+  const sourceNav = `
+    <div class="discover-top">
+      <div class="seg">
+        <button type="button" class="${discoverSource === 'bing' ? 'on' : ''}" data-act="dsrc" data-v="bing">必应每日 4K</button>
+        <button type="button" class="${discoverSource === 'artic' ? 'on' : ''}" data-act="dsrc" data-v="artic">世界艺术馆名画</button>
+        <button type="button" class="${discoverSource === 'wiki' ? 'on' : ''}" data-act="dsrc" data-v="wiki">维基获奖摄影</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        ${discoverSource === 'bing' ? `<span style="font-size:12.5px;color:var(--ink-2);">每日自动换新</span>${sw(!!state!.bingDaily, 'data-act="bing-daily"')}` : ''}
+        <button type="button" class="btn-link" data-act="disc-refresh">↻ 刷新</button>
+      </div>
+    </div>`;
+
+  if (discoverSource === 'artic') {
+    const topicBar = `
+      <div class="art-topics">
+        ${ART_TOPICS.map((t) => `<button type="button" class="chip ${!articCustomQuery && articTopic === t.key ? 'on' : ''}" data-act="art-topic" data-v="${t.key}">${t.label}</button>`).join('')}
+        <div class="search-row">
+          <span class="search-ic">${IC.search}</span>
+          <input id="articSearchInput" class="search-input" type="search" value="${esc(articCustomQuery)}" placeholder="搜画家或意象 (如 Van Gogh)…"/>
+        </div>
+      </div>`;
+    if (articList === undefined) return `${sourceNav}${topicBar}<p class="empty-note">正在步入芝加哥艺术学院 CC0 馆藏名作长廊…</p>`;
+    if (!articList.length) return `${sourceNav}${topicBar}<div class="empty-note">暂未检索到对应馆藏名画，请尝试其他关键词<br/><br/><button type="button" class="btn" data-act="disc-refresh">重新加载</button></div>`;
+    const hero = articList[0];
+    const heroUri = articThumbCache.get(hero.id);
+    const rest = articList.slice(1);
+    return `${sourceNav}${topicBar}
+      <div class="bing-hero">
+        <img data-artic-id="${esc(hero.id)}" src="${esc(heroUri || '')}" style="opacity:${heroUri ? 1 : 0};" alt="${esc(hero.title)}"/>
+        <div class="bing-hero-overlay">
+          <div class="bing-hero-top">
+            <span class="bing-pill">馆藏真迹 · CC0 公共领域</span>
+            <button type="button" class="bing-pill" style="cursor:pointer;" data-act="lb-disc" data-idx="0">⛶ 鉴赏</button>
+          </div>
+          <div class="bing-hero-bot">
+            <div class="bing-hero-text"><h3>${esc(hero.title)}</h3><p>${esc(hero.artist)} · ${esc(hero.date)}</p></div>
+            <button type="button" class="btn btn-cta" data-act="disc-apply" data-kind="artic" data-id="${esc(hero.id)}">设为壁纸</button>
+          </div>
+        </div>
+      </div>
+      <div class="tiles">
+        ${rest.map((item, i) => {
+          const uri = articThumbCache.get(item.id);
+          return `<div class="photo-card ${uri ? 'loaded' : ''}" data-act="disc-apply" data-kind="artic" data-id="${esc(item.id)}" role="button" tabindex="0" title="${esc(item.artist)} · ${esc(item.date)}">
+            <img data-artic-id="${esc(item.id)}" src="${esc(uri || '')}" style="opacity:${uri ? 1 : 0};" alt="${esc(item.title)}"/>
+            <div class="photo-scrim"></div>
+            <button type="button" class="photo-act-btn photo-zoom" style="right:8px;" data-act="lb-disc" data-idx="${i + 1}" title="全屏鉴赏">${IC.zoom}</button>
+            <span class="bing-card-sub">${esc(item.artist)}</span>
+            <span class="photo-title">${esc(item.title)}</span>
+          </div>`;
+        }).join('')}
+      </div>`;
   }
+
+  if (discoverSource === 'wiki') {
+    if (wikiList === undefined) return `${sourceNav}<p class="empty-note">正在获取维基共享资源每日获奖摄影…</p>`;
+    if (!wikiList.length) return `${sourceNav}<div class="empty-note">暂未获取到维基每日精选摄影<br/><br/><button type="button" class="btn" data-act="disc-refresh">重新加载</button></div>`;
+    const hero = wikiList[0];
+    const heroUri = wikiThumbCache.get(hero.id);
+    const rest = wikiList.slice(1);
+    return `${sourceNav}
+      <div class="bing-hero">
+        <img data-wiki-id="${esc(hero.id)}" src="${esc(heroUri || '')}" style="opacity:${heroUri ? 1 : 0};" alt="${esc(hero.title)}"/>
+        <div class="bing-hero-overlay">
+          <div class="bing-hero-top">
+            <span class="bing-pill">维基每日获奖摄影 · ${esc(hero.date)}</span>
+            <button type="button" class="bing-pill" style="cursor:pointer;" data-act="lb-disc" data-idx="0">⛶ 预览</button>
+          </div>
+          <div class="bing-hero-bot">
+            <div class="bing-hero-text"><h3>${esc(hero.title)}</h3><p>${esc(hero.story)}</p></div>
+            <button type="button" class="btn btn-cta" data-act="disc-apply" data-kind="wiki" data-id="${esc(hero.id)}">设为壁纸</button>
+          </div>
+        </div>
+      </div>
+      <div class="tiles">
+        ${rest.map((item, i) => {
+          const uri = wikiThumbCache.get(item.id);
+          return `<div class="photo-card ${uri ? 'loaded' : ''}" data-act="disc-apply" data-kind="wiki" data-id="${esc(item.id)}" role="button" tabindex="0" title="${esc(item.story)}">
+            <img data-wiki-id="${esc(item.id)}" src="${esc(uri || '')}" style="opacity:${uri ? 1 : 0};" alt="${esc(item.title)}"/>
+            <div class="photo-scrim"></div>
+            <button type="button" class="photo-act-btn photo-zoom" style="right:8px;" data-act="lb-disc" data-idx="${i + 1}" title="全屏预览">${IC.zoom}</button>
+            <span class="bing-card-sub">${esc(item.date)}</span>
+            <span class="photo-title">${esc(item.title)}</span>
+          </div>`;
+        }).join('')}
+      </div>`;
+  }
+
+  if (bingList === undefined) return `${sourceNav}<p class="empty-note">正在连接必应全球每日 4K 图库…</p>`;
+  if (!bingList.length) return `${sourceNav}<div class="empty-note">暂未获取到必应每日美图，请检查网络后重试<br/><br/><button type="button" class="btn" data-act="disc-refresh">重新加载</button></div>`;
   const hero = bingList[0];
   const heroUri = bingThumbCache.get(hero.id);
   const rest = bingList.slice(1);
-  return `
-    <div class="bing-bar">
-      <div style="display:flex;align-items:center;gap:10px;">
-        <strong>必应全球每日 4K</strong>
-        <button type="button" class="btn-link" data-act="bing-refresh">↻ 刷新</button>
-      </div>
-      <div style="display:flex;align-items:center;gap:8px;">
-        <span style="font-size:13px;color:var(--ink-2);">每日自动同步今日美图</span>
-        ${sw(!!state!.bingDaily, 'data-act="bing-daily"')}
-      </div>
-    </div>
-
+  return `${sourceNav}
     <div class="bing-hero">
       <img data-bing-id="${esc(hero.id)}" src="${esc(heroUri || '')}" style="opacity:${heroUri ? 1 : 0};" alt="${esc(hero.title)}"/>
       <div class="bing-hero-overlay">
         <div class="bing-hero-top">
-          <span class="bing-pill">今日推荐 · ${esc(hero.date)}</span>
-          <button type="button" class="bing-pill" style="cursor:pointer;" data-act="lb-bing" data-idx="0">⛶ 预览</button>
+          <span class="bing-pill">今日 4K 大片 · ${esc(hero.date)}</span>
+          <button type="button" class="bing-pill" style="cursor:pointer;" data-act="lb-disc" data-idx="0">⛶ 预览</button>
         </div>
         <div class="bing-hero-bot">
-          <div class="bing-hero-text">
-            <h3>${esc(hero.title)}</h3>
-            <p>${esc(hero.story)}</p>
-          </div>
-          <button type="button" class="btn btn-cta" data-act="bing-apply" data-id="${esc(hero.id)}">设为壁纸</button>
+          <div class="bing-hero-text"><h3>${esc(hero.title)}</h3><p>${esc(hero.story)}</p></div>
+          <button type="button" class="btn btn-cta" data-act="disc-apply" data-kind="bing" data-id="${esc(hero.id)}">设为壁纸</button>
         </div>
       </div>
     </div>
-
     <div class="tiles">
       ${rest.map((item, i) => {
         const uri = bingThumbCache.get(item.id);
-        return `
-          <div class="photo-card ${uri ? 'loaded' : ''}" data-act="bing-apply" data-id="${esc(item.id)}" role="button" tabindex="0" title="${esc(item.story)}">
-            <img data-bing-id="${esc(item.id)}" src="${esc(uri || '')}" style="opacity:${uri ? 1 : 0};" alt="${esc(item.title)}"/>
-            <div class="photo-scrim"></div>
-            <button type="button" class="photo-act-btn photo-zoom" style="right:8px;" data-act="lb-bing" data-idx="${i + 1}" title="全屏预览">${IC.zoom}</button>
-            <span class="bing-card-sub">${esc(item.date)}</span>
-            <span class="photo-title">${esc(item.title)}</span>
-          </div>`;
+        return `<div class="photo-card ${uri ? 'loaded' : ''}" data-act="disc-apply" data-kind="bing" data-id="${esc(item.id)}" role="button" tabindex="0" title="${esc(item.story)}">
+          <img data-bing-id="${esc(item.id)}" src="${esc(uri || '')}" style="opacity:${uri ? 1 : 0};" alt="${esc(item.title)}"/>
+          <div class="photo-scrim"></div>
+          <button type="button" class="photo-act-btn photo-zoom" style="right:8px;" data-act="lb-disc" data-idx="${i + 1}" title="全屏预览">${IC.zoom}</button>
+          <span class="bing-card-sub">${esc(item.date)}</span>
+          <span class="photo-title">${esc(item.title)}</span>
+        </div>`;
       }).join('')}
-    </div>
-  `;
+    </div>`;
 }
 
 function renderUpload(): string {
@@ -1572,7 +2328,7 @@ function renderUpload(): string {
             <button type="button" class="btn btn-cta" data-act="import-url">下载并应用</button>
           </div>
         </div>
-        <div class="row"><span class="row-label" style="color:var(--ink-2);font-weight:400;">也可在工坊任意页面按 Ctrl+V 直接粘贴图片或链接</span></div>
+        <div class="row"><span class="row-label" style="color:var(--ink-2);font-weight:400;">也可在绘境任意页面按 Ctrl+V 直接粘贴截图或链接</span></div>
       </div>`;
   }
 
@@ -1619,18 +2375,18 @@ function renderUpload(): string {
   return `${subNav}
     <div id="dropzone" class="drop" role="button" tabindex="0">
       <div class="drop-circle">${IC.upload}</div>
-      <div class="drop-title">点击、拖入图片，或按 Ctrl+V 直接粘贴</div>
-      <div class="drop-sub">支持 PNG · JPG · WebP · SVG（自动压缩并支持焦点裁剪与柔焦调色）</div>
-      <input id="fileInput" type="file" accept=".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml" class="hidden"/>
+      <div class="drop-title">${uploadProgress.label || '点击、拖入单张或多张图片批量导入，或按 Ctrl+V 直贴'}</div>
+      <div class="drop-sub">支持多图批量直传 · PNG · JPG · WebP · SVG（单图支持焦点裁剪与柔焦调色）</div>
+      <input id="fileInput" type="file" multiple accept=".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml" class="hidden"/>
     </div>
     ${uploadProgress.active ? `<div class="progress"><div style="width:${uploadProgress.pct}%;"></div></div>` : ''}
     <div class="group">
-      <div class="row"><span class="row-label">上传前打开构图裁剪与柔焦调色</span>${sw(uploadOptions.tuneBeforeUpload, 'data-act="uopt" data-k="tuneBeforeUpload"')}</div>
+      <div class="row"><span class="row-label">单图上传前打开构图裁剪与柔焦调色</span>${sw(uploadOptions.tuneBeforeUpload, 'data-act="uopt" data-k="tuneBeforeUpload"')}</div>
       <div class="row"><span class="row-label">导入后立即应用</span>${sw(uploadOptions.applyNow, 'data-act="uopt" data-k="applyNow"')}</div>
       <div class="row"><span class="row-label">自动提取主题配色</span>${sw(uploadOptions.autoPalette, 'data-act="uopt" data-k="autoPalette"')}</div>
       <div class="row">
         <div class="field-row" style="width:100%;">
-          <input id="localPath" class="input" type="text" placeholder="或粘贴本机单张图片路径…"/>
+          <input id="localPath" class="input" type="text" placeholder="或粘贴本机图片路径（支持 .gif 自动转动态 WebP）…"/>
           <button type="button" class="btn btn-cta" data-act="import-path">导入</button>
         </div>
       </div>
@@ -1726,11 +2482,11 @@ function engineDetails(item: any) {
   <div class="seg"><button data-mode="live">实时联动</button><button data-mode="${still}">静态</button><button data-mode="${motion}">轻量动态</button></div>
   <p></p>
   ${(['home', 'chat'] as const).map((k) => `<label class="qo-row">${k === 'home' ? '首页' : '对话'}透明度<input type="range" class="range" data-key="${k}" min="5" max="100" value="${Math.round((wp?.[k]?.opacity ?? (k === 'home' ? 0.92 : 0.16)) * 100)}"><output></output></label>`).join('')}
-  <div class="detail-footer"><button data-v="nativePreview">原作预览</button><button data-v="desktop">设为桌面</button><button class="primary">应用到工坊</button></div></section>`;
+  <div class="detail-footer"><button data-v="nativePreview">原作预览</button><button data-v="desktop">设为桌面</button><button class="primary">应用到绘境</button></div></section>`;
   const primary = box.querySelector<HTMLButtonElement>('.primary')!;
   const change = (value: string) => {
     primary.dataset.v = value;
-    primary.textContent = value === 'live' ? '全窗口联动' : '应用到工坊';
+    primary.textContent = value === 'live' ? '全窗口联动' : '应用到绘境';
     box.querySelectorAll<HTMLInputElement>('input').forEach((input) => {
       const home = input.dataset.key === 'home';
       input.max = value === 'live' ? (home ? '90' : '50') : '100';
@@ -1786,9 +2542,13 @@ async function importEngine(button: HTMLElement) {
 function renderSurfaceRow(key: 'home' | 'chat' | 'chatColumn', label: string, defOp: number): string {
   const cfg = getEditingTheme().wallpapers?.[key];
   const on = Boolean(cfg && cfg.src);
+  const isSilkVeil = key === 'chatColumn' && Boolean(cfg?.src?.includes('wp-colveil-'));
   const op = cfg?.opacity ?? defOp;
   const curSrc = cfg?.src || state!.library[0]?.src || '';
-  const opts = state!.library.map((a) => `<option value="${esc(a.src)}" ${a.src === curSrc ? 'selected' : ''}>${esc(a.title)}</option>`).join('');
+  const opts = [
+    ...(isSilkVeil ? [`<option value="${esc(cfg!.src)}" selected>✦ 阅读护眼真丝薄纱 (自动随底色)</option>`] : []),
+    ...state!.library.map((a) => `<option value="${esc(a.src)}" ${!isSilkVeil && a.src === curSrc ? 'selected' : ''}>${esc(a.title)}</option>`),
+  ].join('');
   return `
     <div class="row-stack">
       <div class="row-top">
@@ -1805,6 +2565,8 @@ function renderSurfaceRow(key: 'home' | 'chat' | 'chatColumn', label: string, de
 const effects = ['暖金星尘', '水波涟漪', '樱落微风', '林间萤火', '行星环绕', '焰尾流星', '薄荷气泡', '紫藤旋涡', '金色烟花', '初雪斜落', '霓虹光圈', '双生流光'];
 const hues = ['ffbd72', '51cfff', 'fc90bd', 'b9fa79', '9f98ff', 'ff6645', '7ee6da', 'e1c5ff', 'ffc635', 'a4ccff', 'ef77ff', '5ce8ff'];
 
+const FOLD_CHEV = `<svg class="fold-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>`;
+
 function renderCustomize(): string {
   const s = getEditingTheme().seeds;
   const orbs: Array<{ k: keyof AntigravityTheme['seeds']; n: string }> = [
@@ -1819,22 +2581,48 @@ function renderCustomize(): string {
   const sbWidth = state!.sidebarWidth ?? 260;
   const sbBlur = state!.sidebarBlur ?? 12;
   const sbMode = state!.sidebarMode || 'always';
+  const colVeilOn = Boolean(getEditingTheme().wallpapers?.chatColumn?.src?.includes('wp-colveil-'));
+  const schemes = state!.savedSchemes || [];
 
   const sh = state!.shuffle || { enabled: false, intervalMinutes: 60, pool: 'all' };
   const circ = state!.circadian || { enabled: false, dayPresetId: 'preset-cloud-sea', nightPresetId: 'preset-starry-coast', dayStartHour: 7, nightStartHour: 19 };
   const lightOpts = state!.presets.filter((p) => p.mode === 'light').map((p) => `<option value="${esc(p.id)}" ${p.id === circ.dayPresetId ? 'selected' : ''}>${esc(p.title)}</option>`).join('');
   const darkOpts = state!.presets.filter((p) => p.mode === 'dark').map((p) => `<option value="${esc(p.id)}" ${p.id === circ.nightPresetId ? 'selected' : ''}>${esc(p.title)}</option>`).join('');
 
+  const schemesHtml = schemes.length
+    ? `<div class="scheme-grid">${schemes.map((sc) => {
+        const uri = getCachedUri(sc.thumbSrc);
+        if (sc.thumbSrc && !uri) enqueueAsset(sc.thumbSrc, true);
+        return `<div class="scheme-card" data-act="apply-scheme" data-id="${esc(sc.id)}" role="button" tabindex="0" title="一键还原「${esc(sc.name)}」全部配置">
+          <img class="scheme-thumb" data-asset-src="${esc(sc.thumbSrc)}" src="${esc(uri || '')}" style="opacity:${uri ? 1 : 0.2};" alt="${esc(sc.name)}"/>
+          <button type="button" class="scheme-del" data-act="del-scheme" data-id="${esc(sc.id)}" title="删除方案">${IC.x}</button>
+          <div class="scheme-body">
+            <span class="scheme-name">${esc(sc.name)}</span>
+            <span class="scheme-meta">${esc(sc.summary)}</span>
+          </div>
+        </div>`;
+      }).join('')}</div>`
+    : `<div class="scheme-empty">调好壁纸、透明度、侧栏与配色后，点击右上角「保存当前方案」，下次换别的壁纸也能一键还原。</div>`;
+
   return `
-    ${state!.linked ? `<div class="group"><div class="live-bar"><b>全窗口联动</b><button class="engine-action" data-act="live-off">停止联动</button></div>
+    ${state!.linked ? `<div class="group"><div class="live-bar"><b>全窗口联动中</b><button class="engine-action" data-act="live-off">停止联动</button></div>
       ${(['alpha', 'reading'] as const).map((k) => `<label class="qo-row">${k === 'alpha' ? '首页强度' : '阅读强度'}<input type="range" class="range" data-act="live-level" data-v="${k}" min="5" max="${k === 'alpha' ? 90 : 50}" value="${state![k]}"><output>${state![k]}%</output></label>`).join('')}</div>` : ''}
 
     <div class="group">
-      <div class="group-title">侧栏与界面通透</div>
+      <div class="group-head">
+        <div><span class="group-head-title">我的方案</span><span class="group-head-sub">${schemes.length} 套已存</span></div>
+        <button type="button" class="btn btn-cta" style="height:29px;padding:0 12px;font-size:12.5px;" data-act="save-scheme">+ 保存当前方案</button>
+      </div>
+      ${schemesHtml}
+    </div>
+
+    <div class="group">
+      <div class="group-title">常用微调</div>
+      <div class="row"><span class="row-label">阅读栏羽化护眼纱（文字清透 · 两侧留景）</span>${sw(colVeilOn, 'data-act="col-veil-sw"')}</div>
       ${state!.windows ? `
       <div class="row-stack">
         <div class="row-top">
-          <span class="row-label">侧栏壁纸透显</span>
+          <span class="row-label">侧栏壁纸毛玻璃透显</span>
           <div style="display:flex;align-items:center;gap:8px;">
             ${sbVeilOn ? `<div class="seg"><button type="button" data-act="sb-mode" data-v="always" class="${sbMode === 'always' ? 'on' : ''}">全窗</button><button type="button" data-act="sb-mode" data-v="home" class="${sbMode === 'home' ? 'on' : ''}">仅首页</button></div>` : ''}
             ${sw(sbVeilOn, 'data-act="sb-on"')}
@@ -1847,17 +2635,36 @@ function renderCustomize(): string {
         ` : ''}
       </div>` : ''}
       <div class="row-stack">
+        <span class="row-label">情绪色温一键染色</span>
+        <div class="recipe-grid">
+          ${MOOD_TINTS.map((m) => `<button type="button" class="recipe-pill ${activeTint === m.key ? 'on' : ''}" data-act="mood-tint-c" data-v="${m.key}"><span class="recipe-dot" style="background:${m.dot};"></span>${m.label}</button>`).join('')}
+        </div>
+      </div>
+      <div class="row-stack">
+        <span class="row-label">大师级代码高亮</span>
+        <div class="seg" style="width:100%;flex-wrap:wrap;">
+          ${SYNTAX_PRESETS.map((sp) => `<button type="button" style="flex:1;" class="${activeSyntax === sp.key ? 'on' : ''}" data-act="syntax-btn" data-v="${sp.key}">${sp.label}</button>`).join('')}
+        </div>
+      </div>
+    </div>
+
+    <details class="fold">
+      <summary><span>界面底色与三层独立选图</span><span class="fold-sub">侧栏底色 ${sbAlphaPct}% · 卡片 ${cardAlphaPct}%</span>${FOLD_CHEV}</summary>
+      <div class="row-stack">
         <div class="row-top"><span class="row-label">侧栏底色不透明度</span><span class="pct" data-surface-readout="sidebar">${sbAlphaPct}%</span></div>
         <div class="slider-row"><input class="range" type="range" min="0" max="100" step="1" value="${sbAlphaPct}" data-act="sb-alpha"/></div>
       </div>
       <div class="row-stack">
-        <div class="row-top"><span class="row-label">卡片与按钮不透明度</span><span class="pct" data-surface-readout="card">${cardAlphaPct}%</span></div>
+        <div class="row-top"><span class="row-label">卡片与输入框不透明度</span><span class="pct" data-surface-readout="card">${cardAlphaPct}%</span></div>
         <div class="slider-row"><input class="range" type="range" min="45" max="100" step="1" value="${cardAlphaPct}" data-act="card-alpha"/></div>
       </div>
-    </div>
+      ${renderSurfaceRow('home', '首页壁纸', 0.92)}
+      ${renderSurfaceRow('chat', '对话背景', 0.18)}
+      ${renderSurfaceRow('chatColumn', '阅读栏层', 0.92)}
+    </details>
 
-    <div class="group">
-      <div class="group-title">自动换图与昼夜节律</div>
+    <details class="fold">
+      <summary><span>自动换图与昼夜节律</span><span class="fold-sub">${state!.bingDaily ? '必应每日' : circ.enabled ? '昼夜切换' : sh.enabled ? '定时轮播' : '未开启'}</span>${FOLD_CHEV}</summary>
       <div class="row"><span class="row-label">每日同步必应 4K 大片</span>${sw(!!state!.bingDaily, 'data-act="bing-daily"')}</div>
       <div class="row-stack">
         <div class="row-top"><span class="row-label">昼夜自动切换（07:00 / 19:00）</span>${sw(circ.enabled, 'data-act="circ-on"')}</div>
@@ -1878,23 +2685,16 @@ function renderCustomize(): string {
             </select>
           </div>` : ''}
       </div>
-    </div>
+    </details>
 
-    <div class="group">
-      <div class="group-title">三层壁纸控制</div>
-      ${renderSurfaceRow('home', '首页壁纸', 0.92)}
-      ${renderSurfaceRow('chat', '对话背景', 0.18)}
-      ${renderSurfaceRow('chatColumn', '阅读栏层', 0.12)}
-    </div>
-
-    <div class="group">
-      <div class="group-title">色彩与主题</div>
+    <details class="fold">
+      <summary><span>自定义色盘与系统偏好</span><span class="fold-sub">取色球 · 鼠标光效 · 备份 · 更新</span>${FOLD_CHEV}</summary>
       <div class="row-stack">
         <div class="row-top">
-          <span class="row-label">主题色板</span>
+          <span class="row-label">六维主题色盘</span>
           <div style="display:flex;gap:4px;">
             ${badContrast ? `<button type="button" class="btn-link" data-act="fix-aa">修正对比度</button>` : ''}
-            <button type="button" class="btn-link" data-act="auto-color">智能取色</button>
+            <button type="button" class="btn-link" data-act="auto-color">从壁纸智能取色</button>
           </div>
         </div>
         <div class="orbs">
@@ -1906,29 +2706,26 @@ function renderCustomize(): string {
       </div>
       <div class="row">
         <span class="row-label">预设名</span>
-        <div class="field-row" style="flex:1;max-width:250px;">
+        <div class="field-row" style="flex:1;max-width:240px;">
           <input id="labelInput" class="input" type="text" value="${esc(state!.themeLabel)}" maxlength="40"/>
           <button type="button" class="btn-link" data-act="reset">重置</button>
         </div>
       </div>
       <div class="row">
-        <span class="row-label">主题配方备份</span>
+        <span class="row-label">配方备份与原图</span>
         <div style="display:flex;gap:6px;">
-          <button type="button" class="btn-link" data-act="export-snap">导出</button>
-          <button type="button" class="btn-link" data-act="import-snap">导入</button>
+          <button type="button" class="btn-link" data-act="export-wall">导出原图</button>
+          <button type="button" class="btn-link" data-act="export-snap">导出 JSON</button>
+          <button type="button" class="btn-link" data-act="import-snap">导入 JSON</button>
         </div>
       </div>
-    </div>
-
-    <div class="group">
-      <div class="group-title">工坊偏好</div>
-      <div class="row"><span class="row-label">画廊分类</span><button type="button" class="btn-link" data-act="reset-order">恢复默认顺序</button></div>
-      <div class="row"><span class="row-label">自动检查更新</span><div style="display:flex;align-items:center;gap:8px;"><button type="button" class="btn-link" data-act="check">检查更新</button>${sw(!!state!.autoCheck, 'data-act="auto"')}</div></div>
-      ${state!.windows ? `<div class="row"><span class="row-label">首页鼠标光效</span>${sw(!!state!.homeLight, 'data-act="home"')}</div>` : ''}
+      ${state!.windows ? `<div class="row"><span class="row-label">首页鼠标流光粒子</span>${sw(!!state!.homeLight, 'data-act="home"')}</div>` : ''}
       ${state!.windows && state!.homeLight ? `<div class="effect-grid">${effects.map((effect, i) => `<button type="button" class="effect" aria-pressed="${i === (state!.style || 0)}" data-act="effect" data-v="${i}"><i style="--h:#${hues[i]}"></i>${effect}</button>`).join('')}</div>` : ''}
+      <div class="row"><span class="row-label">画廊分类顺序</span><button type="button" class="btn-link" data-act="reset-order">恢复默认</button></div>
       <div class="row"><span class="row-label">同步深浅主题</span>${sw(state!.syncGlobal, 'data-act="toggle-sync"')}</div>
       ${!state!.syncGlobal ? `<div class="row"><span class="row-label">当前编辑槽位</span><div class="seg"><button type="button" data-act="mode" data-v="dark" class="${activeMode === 'dark' ? 'on' : ''}">深色槽</button><button type="button" data-act="mode" data-v="light" class="${activeMode === 'light' ? 'on' : ''}">浅色槽</button></div></div>` : ''}
-    </div>
+      <div class="row"><span class="row-label">自动检查更新</span><div style="display:flex;align-items:center;gap:8px;"><button type="button" class="btn-link" data-act="check">检查更新</button>${sw(!!state!.autoCheck, 'data-act="auto"')}</div></div>
+    </details>
   `;
 }
 
@@ -1945,22 +2742,24 @@ async function switchPalette(mode: ThemeMode) {
   if (isSaving && !autoSaveTimer) return toast('正在保存，请稍后切换');
   if (autoSaveTimer) window.clearTimeout(autoSaveTimer);
   autoSaveTimer = null;
+  snapshotForCompare();
   const theme = getEditingTheme();
   const src = theme.wallpapers?.home?.src || theme.wallpapers?.chat?.src;
   const key = (state.syncGlobal ? 'both' : activeMode) + ':' + src + ':';
   remembered.set(key + paletteMode(), { seeds: { ...theme.seeds }, syntax: theme.syntax });
   const preset = state.presets.find((p) => p.src === src && p.mode === mode);
   const [h, sat] = rgbToHsl(...(parseHexRgb(theme.seeds.primary) || [45, 140, 160]));
-  const next = remembered.get(key + mode) || preset || {
+  const synDef = SYNTAX_PRESETS.find((x) => x.key === activeSyntax) || SYNTAX_PRESETS[0];
+  const next = remembered.get(key + mode) || (preset && activeSyntax === 'default' ? preset : null) || {
     seeds: synthesizePalette(h, sat, mode === 'light'),
-    syntax: mode === 'light' ? LIGHT_SYNTAX_BASE : DARK_SYNTAX_BASE,
+    syntax: mode === 'light' ? synDef.light : synDef.dark,
   };
   setEditingTheme({ ...theme, seeds: preserveSurfaceAlpha({ ...next.seeds }, theme.seeds), syntax: { ...next.syntax } });
   syncChrome();
   syncPreview();
   if (activeTab === 'customize') renderWorkspace();
   if (!isStandalone) {
-    const ok = await persistThemes(mode === 'light' ? '已保存浅色配色' : '已保存深色配色', true);
+    const ok = await persistThemes(mode === 'light' ? '已切换至浅色流光意境' : '已切换至深色流光意境', true);
     if (!ok) { setEditingTheme(theme); syncChrome(); syncPreview(); }
   }
 }
@@ -1973,28 +2772,45 @@ function mountShell(): void {
     <div class="ambient-bg" aria-hidden="true">
       <img class="ambient-layer" alt=""/>
       <img class="ambient-layer" alt=""/>
+      <div class="ambient-orb ambient-orb-a"></div>
+      <div class="ambient-orb ambient-orb-b"></div>
       <div class="ambient-veil"></div>
     </div>
     <header class="topbar">
       <div class="brand">
-        <svg width="24" height="24" viewBox="0 0 26 26" fill="none" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="var(--accent)"/><circle cx="17" cy="8" r="2.4" fill="var(--bg)"/><path d="M4 18l6-8 5 6 3-3 4 5" stroke="var(--bg)" stroke-width="2" stroke-linejoin="round"/></svg>
-        <span class="brand-name">壁纸工坊</span>
-        <span class="sync-dot" title="实时热重载"></span>
+        ${BRAND_MARK}
+        <div class="brand-text">
+          <span class="brand-name">流光绘境</span>
+          <span class="brand-sub">Lumina</span>
+        </div>
+        <span class="sync-dot" title="实时热同步"></span>
       </div>
-      <nav class="seg pages" aria-label="工坊导航">
+      <nav class="seg pages" aria-label="绘境导航">
         <button type="button" data-nav="gallery">画廊</button>
-        <button type="button" data-nav="discover">每日发现</button>
+        <button type="button" data-nav="discover">艺术发现</button>
         <button type="button" data-nav="upload">导入</button>
         ${state.windows ? `<button type="button" data-nav="engine">引擎</button>` : ''}
         <button type="button" data-nav="customize">微调</button>
       </nav>
       <div class="top-actions">
+        <button type="button" class="icon-btn" data-top="sound" title="自然白噪音心流音景与 25m 专注计时">${IC.wave}<span>音景</span></button>
+        <div class="sound-popover hidden" role="dialog" aria-label="心流音景与专注计时">
+          <div class="sound-head"><span>自然心流音景 (Web Audio)</span><span data-vol-readout>35%</span></div>
+          <div class="sound-grid">
+            ${SOUNDS.map((s) => `<button type="button" class="sound-chip ${soundEngine.current === s.key ? 'on' : ''}" data-sound="${s.key}">${s.label}</button>`).join('')}
+          </div>
+          <div class="slider-row"><span class="sub-lbl" style="min-width:34px;">音量</span><input class="range" type="range" min="5" max="100" step="1" value="35" data-sound-vol/></div>
+          <div class="focus-bar">
+            <span class="focus-time">25:00</span>
+            <button type="button" class="btn btn-cta" style="height:27px;padding:0 11px;font-size:12px;" data-focus-toggle>开启 25m 专注</button>
+          </div>
+        </div>
         <button type="button" class="icon-btn" data-top="shuffle" title="随心一换（快捷键 R）">${IC.shuffle}<span>随心</span></button>
         <button type="button" class="icon-btn" data-top="undo" title="撤销上一次切换">${IC.undo}</button>
         <button type="button" class="icon-btn" data-top="check" title="检查 GitHub 更新 · v${esc(STUDIO_VERSION)}">↻</button>
-        <div class="seg appearance" role="group" aria-label="切换主题配色">
-          <button type="button" data-pal="light" title="保留壁纸与透明度，切换浅色配色"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>浅色</button>
-          <button type="button" data-pal="dark" title="保留壁纸与透明度，切换深色配色"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M21 13A9 9 0 0 1 11 3a7.8 7.8 0 0 0 10 10Z"/></svg>深色</button>
+        <div class="seg appearance" role="group" aria-label="切换深浅意境">
+          <button type="button" data-pal="light" title="保留壁纸与透明度，切换浅色意境"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>浅色</button>
+          <button type="button" data-pal="dark" title="保留壁纸与透明度，切换深色意境"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M21 13A9 9 0 0 1 11 3a7.8 7.8 0 0 0 10 10Z"/></svg>深色</button>
         </div>
       </div>
     </header>
@@ -2014,7 +2830,30 @@ function mountShell(): void {
   root.querySelector<HTMLButtonElement>('[data-top="shuffle"]')!.onclick = () => void triggerShuffle();
   root.querySelector<HTMLButtonElement>('[data-top="undo"]')!.onclick = () => void triggerUndo();
 
-  // Global keyboard shortcuts & Ctrl+V clipboard paste!
+  const soundBtn = root.querySelector<HTMLButtonElement>('[data-top="sound"]')!;
+  const soundPop = root.querySelector<HTMLElement>('.sound-popover')!;
+  soundBtn.onclick = (e) => { e.stopPropagation(); soundPopoverOpen = !soundPopoverOpen; syncSoundUi(); };
+  soundPop.onclick = (e) => e.stopPropagation();
+  soundPop.querySelectorAll<HTMLButtonElement>('[data-sound]').forEach((b) => {
+    b.onclick = () => {
+      const k = (b.dataset.sound as SoundKind) || 'off';
+      soundEngine.play(k);
+      syncSoundUi();
+    };
+  });
+  const volInp = soundPop.querySelector<HTMLInputElement>('[data-sound-vol]')!;
+  volInp.oninput = () => {
+    const pct = Number(volInp.value);
+    soundEngine.setVolume(pct / 100);
+    const r = soundPop.querySelector('[data-vol-readout]');
+    if (r) r.textContent = `${pct}%`;
+  };
+  soundPop.querySelector<HTMLButtonElement>('[data-focus-toggle]')!.onclick = () => toggleFocusTimer();
+  document.addEventListener('click', () => {
+    if (soundPopoverOpen) { soundPopoverOpen = false; syncSoundUi(); }
+  });
+
+  // Global keyboard shortcuts (\ for Hold-to-Compare, / for Search, R for Shuffle, Space for Lightbox)
   window.addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]')) return;
     const tag = (document.activeElement?.tagName || '').toLowerCase();
@@ -2029,6 +2868,15 @@ function mountShell(): void {
     } else if (e.key === ' ' && !typing) {
       e.preventDefault();
       openCurrentLightbox();
+    } else if (e.key === '\\' && !typing && compareBeforeTheme && !isComparing) {
+      isComparing = true;
+      syncPreview();
+    }
+  });
+  window.addEventListener('keyup', (e) => {
+    if (e.key === '\\' && isComparing) {
+      isComparing = false;
+      syncPreview();
     }
   });
 
@@ -2037,12 +2885,14 @@ function mountShell(): void {
     const tag = (document.activeElement?.tagName || '').toLowerCase();
     const items = e.clipboardData?.items;
     if (items) {
+      const pastedFiles: File[] = [];
       for (const item of Array.from(items)) {
         if (item.type.startsWith('image/')) {
           const f = item.getAsFile();
-          if (f) { e.preventDefault(); void handleSelectedFile(f); return; }
+          if (f) pastedFiles.push(f);
         }
       }
+      if (pastedFiles.length) { e.preventDefault(); void handleSelectedFiles(pastedFiles); return; }
     }
     if (tag !== 'input' && tag !== 'textarea') {
       const text = (e.clipboardData?.getData('text/plain') || '').trim();
@@ -2055,15 +2905,21 @@ function mountShell(): void {
 }
 
 function switchTab(next: TabKey): void {
+  clearHoverPeek();
   activeTab = next;
   if (activeTab === 'engine' && !engineItems) void readEngine();
-  if (activeTab === 'discover' && bingList === undefined) void loadBingDiscover(false);
+  if (activeTab === 'discover') {
+    if (discoverSource === 'bing' && bingList === undefined) void loadBingDiscover(false);
+    if (discoverSource === 'artic' && articList === undefined) void loadArticDiscover(false);
+    if (discoverSource === 'wiki' && wikiList === undefined) void loadWikiDiscover(false);
+  }
   syncChrome();
   renderWorkspace();
 }
 
 async function triggerShuffle(): Promise<void> {
   if (!state) return;
+  snapshotForCompare();
   if (isStandalone) {
     const pick = state.presets[Math.floor(Math.random() * state.presets.length)];
     void selectPreset(pick.id);
@@ -2097,9 +2953,9 @@ async function triggerUndo(): Promise<void> {
 
 function openCurrentLightbox(): void {
   if (!state) return;
-  if (activeTab === 'discover' && bingList?.length) {
-    openLightbox(bingList.map((b) => ({ kind: 'bing', id: b.id, title: b.title, subtitle: `${b.date} · ${b.story}` })), 0);
-    return;
+  if (activeTab === 'discover') {
+    const list = getDiscoverLightboxEntries();
+    if (list.length) { openLightbox(list, 0); return; }
   }
   const entries = getCurrentGalleryEntries();
   const activeSrc = getEditingTheme().wallpapers?.home?.src;
@@ -2112,7 +2968,7 @@ function syncChrome(): void {
   const tone = paletteMode();
   const theme = getEditingTheme();
   document.documentElement.dataset.theme = tone;
-  document.documentElement.style.setProperty('--aura', theme.seeds.primary || '#5fd2b8');
+  document.documentElement.style.setProperty('--aura', theme.seeds.primary || '#68d8c0');
   document.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((b) => b.classList.toggle('on', b.dataset.nav === activeTab));
   document.querySelectorAll<HTMLButtonElement>('[data-pal]').forEach((b) => {
     const on = b.dataset.pal === tone;
@@ -2121,6 +2977,7 @@ function syncChrome(): void {
   });
   const undoBtn = document.querySelector<HTMLButtonElement>('[data-top="undo"]');
   if (undoBtn) undoBtn.disabled = !state.canUndo;
+  syncSoundUi();
   updateSyncDot();
 }
 
@@ -2214,7 +3071,19 @@ function bindPreviewEvents(pCol: HTMLElement): void {
     if (act === 'pview') el.onclick = () => { previewView = (el.dataset.v as PreviewView) || 'home'; syncPreview(); };
     else if (act === 'formula') el.onclick = () => void applyFormula(el.dataset.v || '');
     else if (act === 'chat-blur') el.onclick = () => void toggleChatBlur();
-    else if (act === 'open-lb-cur') el.onclick = () => openCurrentLightbox();
+    else if (act === 'col-veil') el.onclick = () => void toggleReadingVeil();
+    else if (act === 'eye-tune') el.onclick = () => void smartEyeComfortTune();
+    else if (act === 'export-wall') el.onclick = () => void exportCurrentWallpaper();
+    else if (act === 'set-desktop') el.onclick = () => void syncToWindowsDesktop(el);
+    else if (act === 'mood-tint') el.onclick = () => void applyMoodTint((el.dataset.v as MoodTintKey) || 'natural');
+    else if (act === 'syntax-preset') (el as HTMLSelectElement).onchange = () => applySyntaxPreset(((el as HTMLSelectElement).value as SyntaxPresetKey) || 'default');
+    else if (act === 'scene-slot') el.onclick = () => void handleSceneSlotClick(el.dataset.id || '');
+    else if (act === 'arm-scene-save') el.onclick = () => { armSceneSave = !armSceneSave; syncPreview(); };
+    else if (act === 'save-scheme') el.onclick = () => openSaveSchemeModal();
+    else if (act === 'hold-compare') {
+      const stopCompare = () => { if (isComparing) { isComparing = false; syncPreview(); } };
+      el.onpointerdown = (e) => { e.preventDefault(); isComparing = true; syncPreview(); window.addEventListener('pointerup', stopCompare, { once: true }); };
+    }
     else if (act === 'q-op') (el as HTMLInputElement).oninput = () => {
       const s = el.dataset.s as 'home' | 'chat';
       const t = { ...getEditingTheme(), wallpapers: { ...getEditingTheme().wallpapers } };
@@ -2275,25 +3144,42 @@ function bindWorkspace(ws: HTMLElement): void {
     }, { passive: false });
   }
 
-  // Lazy load Bing / Engine / Folder thumbnails
-  ws.querySelectorAll<HTMLImageElement>('img[data-bing-id]').forEach((img) => {
-    const id = img.dataset.bingId!;
-    if (bingThumbCache.has(id)) { img.src = bingThumbCache.get(id)!; img.style.opacity = '1'; img.closest('.photo-card')?.classList.add('loaded'); return; }
-    if (!isStandalone) {
-      void action({ action: 'bingThumb', id }).then((r) => {
-        if (r.dataUri) { bingThumbCache.set(id, r.dataUri); img.src = r.dataUri; img.style.opacity = '1'; img.closest('.photo-card')?.classList.add('loaded'); }
-      }).catch(() => {});
+  // Pointer Fresnel rim catchlight & Hover Live Peek on .photo-card
+  const tilesBox = ws.querySelector<HTMLElement>('.tiles');
+  if (tilesBox) {
+    tilesBox.addEventListener('pointerleave', () => clearHoverPeek());
+  }
+  ws.querySelectorAll<HTMLElement>('.photo-card').forEach((card) => {
+    card.addEventListener('pointermove', (e) => {
+      const r = card.getBoundingClientRect();
+      card.style.setProperty('--mx', `${((e.clientX - r.left) / r.width) * 100}%`);
+      card.style.setProperty('--my', `${((e.clientY - r.top) / r.height) * 100}%`);
+    });
+    if (card.dataset.act === 'pick-preset' && card.dataset.id) {
+      card.addEventListener('pointerenter', () => startHoverPeek('preset', card.dataset.id!));
+    } else if (card.dataset.act === 'pick-custom' && card.dataset.src) {
+      card.addEventListener('pointerenter', () => startHoverPeek('custom', card.dataset.src!));
     }
   });
-  ws.querySelectorAll<HTMLImageElement>('img[data-folder-id]').forEach((img) => {
-    const id = img.dataset.folderId!;
-    if (folderThumbCache.has(id)) { img.src = folderThumbCache.get(id)!; img.style.opacity = '1'; img.closest('.photo-card')?.classList.add('loaded'); return; }
-    if (!isStandalone) {
-      void action({ action: 'folderThumb', id }).then((r) => {
-        if (r.dataUri) { folderThumbCache.set(id, r.dataUri); img.src = r.dataUri; img.style.opacity = '1'; img.closest('.photo-card')?.classList.add('loaded'); }
-      }).catch(() => {});
-    }
-  });
+
+  // Lazy load Bing / Artic / Wiki / Folder / Engine thumbnails
+  const hydrateRemoteThumbs = (attr: string, prop: string, cache: Map<string, string>, actName: string, extra?: Record<string, unknown>) => {
+    ws.querySelectorAll<HTMLImageElement>(`img[${attr}]`).forEach((img) => {
+      const id = (img.dataset as Record<string, string>)[prop];
+      if (!id) return;
+      if (cache.has(id)) { img.src = cache.get(id)!; img.style.opacity = '1'; img.closest('.photo-card')?.classList.add('loaded'); return; }
+      if (!isStandalone) {
+        void action({ action: actName, id, ...(extra || {}) }).then((r) => {
+          if (r.dataUri) { cache.set(id, r.dataUri); img.src = r.dataUri; img.style.opacity = '1'; img.closest('.photo-card')?.classList.add('loaded'); }
+        }).catch(() => {});
+      }
+    });
+  };
+  hydrateRemoteThumbs('data-bing-id', 'bingId', bingThumbCache, 'bingThumb');
+  hydrateRemoteThumbs('data-artic-id', 'articId', articThumbCache, 'articThumb', { topic: articCustomQuery.trim() || articTopic });
+  hydrateRemoteThumbs('data-wiki-id', 'wikiId', wikiThumbCache, 'wikiThumb');
+  hydrateRemoteThumbs('data-folder-id', 'folderId', folderThumbCache, 'folderThumb');
+
   ws.querySelectorAll<HTMLElement>('[data-engine]').forEach((card) => {
     const image = card.querySelector('img')!;
     if (!image.src) engineImage(card.dataset.engine!).then((uri) => (image.src = uri)).catch(() => (image.alt = '封面不可用'));
@@ -2305,22 +3191,51 @@ function bindWorkspace(ws: HTMLElement): void {
     else if (act === 'utab') el.onclick = () => { uploadSubTab = (el.dataset.v as UploadSubTab) || 'file'; renderWorkspace(); };
     else if (act === 'gfilter') el.onclick = () => { galleryFilter = (el.dataset.v as GalleryFilter) || 'all'; renderWorkspace(); };
     else if (act === 'cfilter') el.onclick = () => { colorFilter = (el.dataset.v as ColorTone) || 'all'; renderWorkspace(); };
+    else if (act === 'toggle-peek') el.onclick = () => {
+      hoverPeekEnabled = !hoverPeekEnabled;
+      if (!hoverPeekEnabled) clearHoverPeek();
+      el.classList.toggle('on', hoverPeekEnabled);
+      toast(hoverPeekEnabled ? '已开启悬停灵犀预看' : '已关闭悬停灵犀预看');
+    };
     else if (act === 'clear-search') el.onclick = () => { galleryQuery = ''; renderWorkspace(); };
     else if (act === 'clear-engine-search') el.onclick = () => { engineQuery = ''; enginePage = 0; renderWorkspace(); };
     else if (act === 'lb-gal') el.onclick = (e) => { e.stopPropagation(); openLightbox(getCurrentGalleryEntries(), Number(el.dataset.idx) || 0); };
-    else if (act === 'lb-bing') el.onclick = (e) => {
+    else if (act === 'lb-disc') el.onclick = (e) => {
       e.stopPropagation();
-      if (!bingList?.length) return;
-      openLightbox(bingList.map((b) => ({ kind: 'bing', id: b.id, title: b.title, subtitle: `${b.date} · ${b.story}` })), Number(el.dataset.idx) || 0);
+      const entries = getDiscoverLightboxEntries();
+      if (entries.length) openLightbox(entries, Number(el.dataset.idx) || 0);
     };
-    else if (act === 'bing-refresh') el.onclick = () => void loadBingDiscover(true);
-    else if (act === 'bing-apply') el.onclick = (e) => { if ((e.target as HTMLElement).closest('[data-act="lb-bing"]')) return; void applyBingWallpaper(el.dataset.id || ''); };
+    else if (act === 'dsrc') el.onclick = () => {
+      discoverSource = (el.dataset.v as DiscoverSource) || 'bing';
+      if (discoverSource === 'bing' && bingList === undefined) void loadBingDiscover(false);
+      else if (discoverSource === 'artic' && articList === undefined) void loadArticDiscover(false);
+      else if (discoverSource === 'wiki' && wikiList === undefined) void loadWikiDiscover(false);
+      renderWorkspace();
+    };
+    else if (act === 'art-topic') el.onclick = () => {
+      articTopic = el.dataset.v || 'impressionism';
+      articCustomQuery = '';
+      articList = undefined;
+      void loadArticDiscover(false);
+    };
+    else if (act === 'disc-refresh') el.onclick = () => void loadDiscoverFeed(true);
+    else if (act === 'disc-apply') el.onclick = (e) => {
+      if ((e.target as HTMLElement).closest('[data-act="lb-disc"]')) return;
+      void applyDiscoverItem((el.dataset.kind as DiscoverSource) || discoverSource, el.dataset.id || '');
+    };
     else if (act === 'bing-daily') (el as HTMLInputElement).onchange = async () => {
       const enabled = (el as HTMLInputElement).checked;
       if (isStandalone) { state!.bingDaily = enabled; toast(enabled ? '已开启每日必应同步' : '已关闭每日必应同步'); return; }
       try { Object.assign(state!, await action({ action: 'bingDaily', enabled })); toast(enabled ? '已开启每日必应 4K 自动同步' : '已关闭每日必应同步'); }
       catch (e) { toast(String(e), true); }
     };
+    else if (act === 'col-veil-sw') (el as HTMLInputElement).onchange = () => void toggleReadingVeil();
+    else if (act === 'save-scheme') el.onclick = () => openSaveSchemeModal();
+    else if (act === 'apply-scheme') el.onclick = (e) => { if ((e.target as HTMLElement).closest('[data-act="del-scheme"]')) return; void applySavedScheme(el.dataset.id || ''); };
+    else if (act === 'del-scheme') el.onclick = (e) => { e.stopPropagation(); void deleteSavedScheme(el.dataset.id || ''); };
+    else if (act === 'mood-tint-c') el.onclick = () => void applyMoodTint((el.dataset.v as MoodTintKey) || 'natural');
+    else if (act === 'syntax-btn') el.onclick = () => { applySyntaxPreset((el.dataset.v as SyntaxPresetKey) || 'default'); renderWorkspace(); };
+    else if (act === 'export-wall') el.onclick = () => void exportCurrentWallpaper();
     else if (act === 'scan-folder') el.onclick = () => void scanFolderNow((document.getElementById('folderInput') as HTMLInputElement | null)?.value);
     else if (act === 'folder-apply') el.onclick = async () => {
       if (isStandalone) { toast('演示模式：已导入本地文件夹壁纸'); return; }
@@ -2471,10 +3386,11 @@ function bindWorkspace(ws: HTMLElement): void {
     else if (act === 'mode') el.onclick = () => { activeMode = (el.dataset.v as ThemeMode) || 'dark'; syncChrome(); syncPreview(); renderWorkspace(); };
     else if (act === 's-on') (el as HTMLInputElement).onchange = () => {
       const s = el.dataset.s as 'home' | 'chat' | 'chatColumn';
+      if (s === 'chatColumn') { void toggleReadingVeil(); return; }
       const t = { ...getEditingTheme(), wallpapers: { ...getEditingTheme().wallpapers } };
       if ((el as HTMLInputElement).checked) {
         const fallback = t.wallpapers?.home?.src || t.wallpapers?.chat?.src || state!.library[0]?.src || CURATED_PRESETS[0].src;
-        t.wallpapers[s] = { src: fallback, rendering: 'auto', opacity: s === 'home' ? 0.92 : s === 'chat' ? 0.18 : 0.12 };
+        t.wallpapers[s] = { src: fallback, rendering: 'auto', opacity: s === 'home' ? 0.92 : 0.18 };
       } else delete t.wallpapers[s];
       setEditingTheme(t); syncPreview(); renderWorkspace(); scheduleAutoSave();
     };
@@ -2514,23 +3430,32 @@ function bindWorkspace(ws: HTMLElement): void {
       const src = getEditingTheme().wallpapers?.home?.src || getEditingTheme().wallpapers?.chat?.src;
       if (!src) { toast('请先选择壁纸', true); return; }
       const uri = await fetchAssetNow(src); if (!uri) return;
+      snapshotForCompare();
       const tone = await analyzeImageTone(uri);
       const cur = getEditingTheme();
+      activeTint = 'natural';
       setEditingTheme({ ...cur, seeds: preserveSurfaceAlpha(synthesizePalette(tone.hue, tone.sat, tone.isBright), cur.seeds) });
-      syncChrome(); syncPreview(); renderWorkspace(); scheduleAutoSave('已自动取色');
+      syncChrome(); syncPreview(); renderWorkspace(); scheduleAutoSave('已从壁纸智能取色');
     };
-    else if (act === 'fix-aa') el.onclick = () => {
-      const seeds = { ...getEditingTheme().seeds };
-      const darkBg = isDarkColor(seeds.background);
-      if (ratio(seeds.foreground, seeds.background) < 4.5) seeds.foreground = darkBg ? '#eef2f8' : '#15171d';
-      if (ratio(seeds.primaryForeground, seeds.primary) < 4.5) seeds.primaryForeground = bestInk(seeds.primary);
-      setEditingTheme({ ...getEditingTheme(), seeds }); syncChrome(); syncPreview(); renderWorkspace(); scheduleAutoSave('已修正对比度');
-    };
+    else if (act === 'fix-aa') el.onclick = () => void smartEyeComfortTune();
     else if (act === 'reset') el.onclick = async () => {
-      try { state = { ...state!, ...(await callServer<StudioState>('app_reset_defaults', {})) }; toast('已恢复默认'); syncAll(); void syncSidebarRasterIfNeeded(true); }
+      try { state = { ...state!, ...(await callServer<StudioState>('app_reset_defaults', {})) }; activeTint = 'natural'; activeSyntax = 'default'; toast('已恢复默认'); syncAll(); void syncSidebarRasterIfNeeded(true); }
       catch (err) { toast(err instanceof Error ? err.message : String(err), true); }
     };
   });
+
+  // Art museum custom keyword search on Enter
+  const articSearch = document.getElementById('articSearchInput') as HTMLInputElement | null;
+  if (articSearch) {
+    articSearch.onkeydown = (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        articCustomQuery = articSearch.value.trim();
+        articList = undefined;
+        void loadArticDiscover(true);
+      }
+    };
+  }
 
   // Focus-crop drag handler on .prep-stage
   const prepStage = document.getElementById('prepStage');
@@ -2607,10 +3532,10 @@ function bindWorkspace(ws: HTMLElement): void {
   if (drop && fileInp) {
     drop.onclick = () => fileInp.click();
     drop.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInp.click(); } };
-    fileInp.onchange = () => { const f = fileInp.files?.[0]; if (f) void handleSelectedFile(f); fileInp.value = ''; };
+    fileInp.onchange = () => { if (fileInp.files?.length) void handleSelectedFiles(fileInp.files); fileInp.value = ''; };
     drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
     drop.ondragleave = () => drop.classList.remove('over');
-    drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer?.files?.[0]; if (f) void handleSelectedFile(f); };
+    drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer?.files?.length) void handleSelectedFiles(e.dataTransfer.files); };
   }
 }
 
@@ -2636,6 +3561,9 @@ function applyState(payload: Record<string, unknown>): void {
     bingDaily: !!payload.bingDaily,
     localFolder: typeof payload.localFolder === 'string' ? payload.localFolder : '',
     favorites: Array.isArray(payload.favorites) ? payload.favorites.map(String) : [],
+    recent: Array.isArray(payload.recent) ? payload.recent.map(String) : [],
+    sceneSlots: Array.isArray(payload.sceneSlots) ? (payload.sceneSlots as SceneSlot[]) : DEFAULT_SCENE_SLOTS,
+    savedSchemes: Array.isArray(payload.savedSchemes) ? (payload.savedSchemes as SavedScheme[]) : [],
     shuffle: (payload.shuffle as ShuffleState) || { enabled: false, intervalMinutes: 60, pool: 'all' },
     circadian: (payload.circadian as CircadianState) || { enabled: false, dayPresetId: 'preset-cloud-sea', nightPresetId: 'preset-starry-coast', dayStartHour: 7, nightStartHour: 19 },
     canUndo: !!payload.canUndo,
@@ -2665,18 +3593,58 @@ function applyState(payload: Record<string, unknown>): void {
   syncAll();
 }
 
-function buildDemoState(presetId = 'preset-starry-coast'): StudioState {
+function buildDemoState(presetId = 'preset-starry-coast', withColVeil = false): StudioState {
   const hero = CURATED_PRESETS.find((p) => p.id === presetId) || CURATED_PRESETS[0];
+  const dt = buildThemeFromPreset(hero, DEFAULT_THEME_LABEL, 'dark');
+  const lt = buildThemeFromPreset(hero, DEFAULT_THEME_LABEL, 'light');
+  if (withColVeil) {
+    dt.wallpapers = { ...dt.wallpapers, chatColumn: { src: 'assets/wp-colveil-demo.svg', rendering: 'auto', opacity: 0.92 } };
+    lt.wallpapers = { ...lt.wallpapers, chatColumn: { src: 'assets/wp-colveil-demo.svg', rendering: 'auto', opacity: 0.92 } };
+  }
   return {
     windows: true, autoCheck: true, sidebarVeil: true, sidebarOpacity: 24, sidebarWidth: 260, sidebarBlur: 12, sidebarMode: 'always',
     bingDaily: true, localFolder: 'D:\\Pictures\\Wallpapers',
-    favorites: ['preset-starry-coast', 'preset-live-lantern'],
+    favorites: ['preset-starry-coast', 'preset-live-lantern', 'preset-anim-qinglv-ink'],
+    recent: ['preset-starry-coast', 'preset-anim-qinglv-ink', 'preset-cloud-sea'],
+    sceneSlots: DEFAULT_SCENE_SLOTS,
+    savedSchemes: [
+      {
+        id: 'demo-sch-1',
+        name: '星海深邃 · 护眼阅读',
+        thumbSrc: 'assets/preset-starry-coast.webp',
+        summary: '首页 92% · 对话 16% · 侧栏 24%',
+        createdAt: new Date().toISOString(),
+        syncGlobal: true,
+        darkTheme: dt,
+        lightTheme: lt,
+        sidebarVeil: true,
+        sidebarOpacity: 24,
+        sidebarWidth: 260,
+        sidebarBlur: 12,
+        sidebarMode: 'always',
+      },
+      {
+        id: 'demo-sch-2',
+        name: '青绿水墨 · 雅致通透',
+        thumbSrc: 'assets/preset-anim-qinglv-ink.svg',
+        summary: '首页 95% · 对话 24% · 侧栏 20%',
+        createdAt: new Date().toISOString(),
+        syncGlobal: true,
+        darkTheme: dt,
+        lightTheme: lt,
+        sidebarVeil: true,
+        sidebarOpacity: 20,
+        sidebarWidth: 260,
+        sidebarBlur: 14,
+        sidebarMode: 'always',
+      },
+    ],
     shuffle: { enabled: true, intervalMinutes: 60, pool: 'all' },
     circadian: { enabled: true, dayPresetId: 'preset-cloud-sea', nightPresetId: 'preset-starry-coast', dayStartHour: 7, nightStartHour: 19 },
     canUndo: true, pluginDirName: 'wallpaper-studio', themeLabel: DEFAULT_THEME_LABEL,
     syncGlobal: true, darkEnabled: true, lightEnabled: true,
-    darkTheme: buildThemeFromPreset(hero, DEFAULT_THEME_LABEL, 'dark'),
-    lightTheme: buildThemeFromPreset(hero, DEFAULT_THEME_LABEL, 'light'),
+    darkTheme: dt,
+    lightTheme: lt,
     updatedAt: new Date().toISOString(),
     library: CURATED_PRESETS.map((p) => ({
       id: p.id, title: p.title, src: p.src, mimeType: p.animated ? 'image/svg+xml' : 'image/webp', sizeBytes: p.animated ? 3200 : 210000,
@@ -2693,6 +3661,8 @@ async function boot(): Promise<void> {
     if (ht === 'light' || ht === 'dark') document.documentElement.setAttribute('data-theme', ht);
     const t = q.get('tab');
     if (t === 'gallery' || t === 'discover' || t === 'upload' || t === 'customize' || t === 'engine') activeTab = t;
+    const ds = q.get('dsrc');
+    if (ds === 'bing' || ds === 'artic' || ds === 'wiki') discoverSource = ds;
     const ut = q.get('utab');
     if (ut === 'file' || ut === 'folder' || ut === 'url' || ut === 'create') uploadSubTab = ut;
     const p = q.get('preview');
@@ -2702,11 +3672,13 @@ async function boot(): Promise<void> {
     const cf = q.get('color') as ColorTone | null;
     if (cf) colorFilter = cf;
     const pid = q.get('preset') || (ht === 'light' ? 'preset-cloud-sea' : 'preset-starry-coast');
+    const cv = q.get('colveil') === '1';
     try { filterOrder = normalizeOrder(JSON.parse(localStorage.getItem(orderKey) || '[]')); } catch {}
-    state = buildDemoState(pid);
+    state = buildDemoState(pid, cv);
     state.homeLight = true;
+    if (q.get('sound') === '1') soundPopoverOpen = true;
     if (activeTab === 'engine') void readEngine();
-    if (activeTab === 'discover') await loadBingDiscover(false);
+    if (activeTab === 'discover') await loadDiscoverFeed(false);
     syncAll();
     if (activeTab === 'engine' && q.get('detail') && engineItems) engineDetails(engineItems[2]);
     return;
@@ -2744,5 +3716,5 @@ async function boot(): Promise<void> {
 
 boot().catch((err) => {
   const root = document.getElementById('root');
-  if (root) root.innerHTML = `<div style="padding:24px;color:#ee7488;">启动失败：${esc(String(err))}</div>`;
+  if (root) root.innerHTML = `<div style="padding:24px;color:#f0758a;">启动失败：${esc(String(err))}</div>`;
 });

@@ -5,11 +5,26 @@ import {
   fetchBingFeed,
   getBingThumbDataUri,
   downloadBingWallpaper,
+  fetchArticFeed,
+  getArticThumbDataUri,
+  downloadArticWallpaper,
+  fetchWikiFeed,
+  getWikiThumbDataUri,
+  downloadWikiWallpaper,
   downloadRemoteImage,
   scanLocalFolder,
+  setWindowsDesktopWallpaper,
   type BingItem,
+  type ArticItem,
+  type WikiItem,
   type LocalFolderItem,
 } from './discover';
+import {
+  buildReadingVeilSvg,
+  DEFAULT_SCENE_SLOTS,
+  applyMoodTintToSeeds,
+  type SceneSlot,
+} from './palettes';
 import {version as STUDIO_VERSION} from '../package.json';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -472,12 +487,74 @@ function pushUndoSnapshot(prev: StudioMeta | null, next: StudioMeta): void {
   lastUndoPushAt = now;
 }
 
+function isVisualDarkHex(hex: string | undefined): boolean {
+  const clean = (hex || '#000000').replace('#', '');
+  const r = parseInt(clean.length === 3 ? clean[0] + clean[0] : clean.slice(0, 2), 16) || 0;
+  const g = parseInt(clean.length === 3 ? clean[1] + clean[1] : clean.slice(2, 4), 16) || 0;
+  const b = parseInt(clean.length === 3 ? clean[2] + clean[2] : clean.slice(4, 6), 16) || 0;
+  return (0.299 * r + 0.587 * g + 0.114 * b) < 128;
+}
+
+function clearReadingVeilFiles(): void {
+  try {
+    for (const f of fs.readdirSync(ASSETS_DIR)) {
+      if (f.startsWith('wp-colveil-')) fs.rmSync(path.join(ASSETS_DIR, f), { force: true });
+    }
+  } catch {}
+}
+
+function writeReadingVeilFiles(darkBg: string, lightBg: string, syncGlobal: boolean): { darkSrc: string; lightSrc: string } {
+  clearReadingVeilFiles();
+  const stamp = Date.now();
+  const dName = `wp-colveil-${stamp}-d.svg`;
+  const dSvg = buildReadingVeilSvg(darkBg, isVisualDarkHex(darkBg));
+  fs.writeFileSync(path.join(ASSETS_DIR, dName), dSvg, 'utf-8');
+  if (syncGlobal) {
+    const rel = `assets/${dName}`;
+    return { darkSrc: rel, lightSrc: rel };
+  }
+  const lName = `wp-colveil-${stamp}-l.svg`;
+  const lSvg = buildReadingVeilSvg(lightBg, isVisualDarkHex(lightBg));
+  fs.writeFileSync(path.join(ASSETS_DIR, lName), lSvg, 'utf-8');
+  return { darkSrc: `assets/${dName}`, lightSrc: `assets/${lName}` };
+}
+
+function recordRecentBySrc(src: string | undefined): void {
+  if (!src || src.includes('wp-chatblur-') || src.includes('wp-colveil-')) return;
+  const matchedPreset = CURATED_PRESETS.find((p) => p.src === src);
+  const token = matchedPreset ? matchedPreset.id : src;
+  const rFile = path.join(DATA_DIR, 'recent.json');
+  const prev = readJsonSafe<unknown>(rFile);
+  const arr = Array.isArray(prev) ? prev.filter((x): x is string => typeof x === 'string' && x.length > 0) : [];
+  const next = [token, ...arr.filter((x) => x !== token)].slice(0, 18);
+  writeJsonAtomic(rFile, next);
+}
+
 function saveStudioAndThemes(next: StudioMeta, changeMode = false, skipUndo = false): { meta: StudioMeta; warnings: string[]; writtenFiles: string[] } {
   ensureDirectories();
   const label = next.themeLabel.trim();
   if (!label) throw new Error('主题名称不能为空');
   if (isReservedLabel(label)) {
     throw new Error(`"${label}" 是内置保留主题名，请换一个自定义名称`);
+  }
+
+  // Keep Reading Silk Veil SVG color synced whenever background changes while active
+  const dCol = next.darkTheme.wallpapers?.chatColumn;
+  const lCol = next.lightTheme.wallpapers?.chatColumn;
+  if (dCol?.src?.includes('wp-colveil-') || lCol?.src?.includes('wp-colveil-')) {
+    const veils = writeReadingVeilFiles(next.darkTheme.seeds.background, next.lightTheme.seeds.background, next.syncGlobal);
+    if (dCol?.src?.includes('wp-colveil-')) {
+      next.darkTheme = {
+        ...next.darkTheme,
+        wallpapers: { ...next.darkTheme.wallpapers, chatColumn: { src: veils.darkSrc, rendering: 'auto', opacity: dCol.opacity ?? 0.92 } },
+      };
+    }
+    if (lCol?.src?.includes('wp-colveil-') || next.syncGlobal) {
+      next.lightTheme = {
+        ...next.lightTheme,
+        wallpapers: { ...next.lightTheme.wallpapers, chatColumn: { src: veils.lightSrc, rendering: 'auto', opacity: lCol?.opacity ?? dCol?.opacity ?? 0.92 } },
+      };
+    }
   }
 
   const prevMeta = skipUndo ? null : readJsonSafe<StudioMeta>(STUDIO_META_FILE);
@@ -505,6 +582,7 @@ function saveStudioAndThemes(next: StudioMeta, changeMode = false, skipUndo = fa
   };
   if (!skipUndo) pushUndoSnapshot(prevMeta, meta);
   writeJsonAtomic(STUDIO_META_FILE, meta);
+  recordRecentBySrc(meta.darkTheme.wallpapers?.home?.src || meta.lightTheme.wallpapers?.home?.src);
   const notice = refreshDesktop(meta, changeMode);
   if (notice) warnings.push(notice);
   syncSidebarOverlay(meta);
@@ -545,7 +623,7 @@ function loadLibrary(): LibraryAsset[] {
   for (const dirent of files) {
     if (!dirent.isFile()) continue;
     const name = dirent.name;
-    if (name === 'logo.svg' || name.startsWith('preset-') || name.startsWith('wp-chatblur-')) continue;
+    if (name === 'logo.svg' || name.startsWith('preset-') || name.startsWith('wp-chatblur-') || name.startsWith('wp-colveil-')) continue;
     const ext = path.extname(name).toLowerCase();
     if (!ALLOWED_EXTENSIONS[ext]) continue;
     const relSrc = `assets/${name}`;
@@ -640,10 +718,10 @@ const server = new McpServer({
 });
 
 server.registerResource(
-  'Wallpaper Studio UI',
+  'Lumina Studio UI',
   APP_URI,
   {
-    description: 'Antigravity 壁纸工坊交互式配置面板',
+    description: 'Lumina · 流光绘境 — Antigravity 通透流体玻璃壁纸与心流氛围空间',
     mimeType: APP_MIME_TYPE,
     _meta: { ui: { prefersBorder: false } },
   },
@@ -662,9 +740,9 @@ server.registerResource(
 server.registerTool(
   'open_wallpaper_studio',
   {
-    title: '壁纸工坊',
+    title: 'Lumina · 流光绘境',
     description:
-      '打开 Antigravity 壁纸工坊交互界面：80 款精选动静与互动壁纸 + 必应全球每日 4K 大片 + 一键对话柔焦版 + 侧栏毛玻璃透显 + 焦点构图裁剪 + 本地文件夹/剪贴板直贴。',
+      '打开 Lumina · 流光绘境（原壁纸工坊 3.0）：80 款精选动静壁纸 + 世界艺术馆名画/维基获奖摄影/必应每日 4K + 阅读护眼纱 + 灵犀悬停预看 + 5 套代码高亮 + 6 种情绪色温 + 4 大心流场景槽 + 自然白噪音音景。',
     inputSchema: {
       initialTab: z.enum(['gallery', 'discover', 'customize', 'upload']).optional(),
       mode: z.enum(['dark', 'light']).optional(),
@@ -674,8 +752,8 @@ server.registerTool(
       'ui/resourceUri': APP_URI,
       'com.google.antigravity/ui': {
         entrypoints: [
-          { type: 'aux_pane', title: '壁纸工坊', hideFloatingComposer: true },
-          { type: 'global', title: '壁纸工坊' },
+          { type: 'aux_pane', title: '流光绘境', hideFloatingComposer: true },
+          { type: 'global', title: '流光绘境' },
         ],
       },
     },
@@ -686,7 +764,7 @@ server.registerTool(
       content: [
         {
           type: 'text',
-          text: `已打开壁纸工坊（内置 ${state.presets.length} 套精选壁纸，当前预设：${state.themeLabel}）。点击任意壁纸即可实时生效。`,
+          text: `已打开 Lumina · 流光绘境（内置 ${state.presets.length} 套精选壁纸与三大全球艺术画馆，当前预设：${state.themeLabel}）。点击任意壁纸即可实时生效。`,
         },
       ],
       structuredContent: {
@@ -993,6 +1071,9 @@ function applyPresetInternal(
   meta.syncGlobal = useGlobal;
   const applyPalette = opts.applyPalette !== false;
 
+  const prevDarkCol = meta.darkTheme.wallpapers?.chatColumn;
+  const prevLightCol = meta.lightTheme.wallpapers?.chatColumn;
+
   if (useGlobal) {
     const darkBuilt = buildThemeFromPreset(preset, meta.themeLabel, 'dark');
     const lightBuilt = buildThemeFromPreset(preset, meta.themeLabel, 'light');
@@ -1002,6 +1083,10 @@ function applyPresetInternal(
     } else {
       preserveSurfaceTranslucency(darkBuilt.seeds, meta.darkTheme.seeds);
       preserveSurfaceTranslucency(lightBuilt.seeds, meta.lightTheme.seeds);
+    }
+    if (prevDarkCol?.src?.includes('wp-colveil-')) {
+      darkBuilt.wallpapers = { ...darkBuilt.wallpapers, chatColumn: { ...prevDarkCol } };
+      lightBuilt.wallpapers = { ...lightBuilt.wallpapers, chatColumn: { ...prevDarkCol } };
     }
     meta.darkTheme = darkBuilt;
     meta.lightTheme = lightBuilt;
@@ -1013,6 +1098,10 @@ function applyPresetInternal(
       built.seeds = { ...prevSeeds };
     } else {
       preserveSurfaceTranslucency(built.seeds, prevSeeds);
+    }
+    const prevCol = mode === 'dark' ? prevDarkCol : prevLightCol;
+    if (prevCol?.src?.includes('wp-colveil-')) {
+      built.wallpapers = { ...built.wallpapers, chatColumn: { ...prevCol } };
     }
     if (mode === 'dark') meta.darkTheme = built;
     else meta.lightTheme = built;
@@ -1075,6 +1164,9 @@ server.registerTool(
 const orderFile=path.join(DATA_DIR,'gallery-order.json');
 const prefsFile=path.join(DATA_DIR,'preferences.json');
 const favFile=path.join(DATA_DIR,'favorites.json');
+const recentFile=path.join(DATA_DIR,'recent.json');
+const sceneSlotsFile=path.join(DATA_DIR,'scene-slots.json');
+const schemesFile=path.join(DATA_DIR,'saved-schemes.json');
 const selectedFile=path.join(DATA_DIR,'live-selection.json');
 const sidebarCachePng=path.join(DATA_DIR,'sidebar-wallpaper.png');
 const sidebarCacheMeta=path.join(DATA_DIR,'sidebar-wallpaper.meta.json');
@@ -1274,6 +1366,57 @@ function readFavorites(): string[] {
   return [...new Set(raw.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 160))];
 }
 
+function readRecent(): string[] {
+  const raw = readJsonSafe<unknown>(recentFile);
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 180))].slice(0, 18);
+}
+
+interface SavedScheme {
+  id: string;
+  name: string;
+  thumbSrc: string;
+  summary: string;
+  createdAt: string;
+  syncGlobal: boolean;
+  darkTheme: AntigravityTheme;
+  lightTheme: AntigravityTheme;
+  sidebarVeil: boolean;
+  sidebarOpacity: number;
+  sidebarWidth: number;
+  sidebarBlur: number;
+  sidebarMode: 'always' | 'home';
+}
+
+function readSavedSchemes(): SavedScheme[] {
+  const raw = readJsonSafe<unknown>(schemesFile);
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((x): x is SavedScheme => Boolean(x && typeof x === 'object' && typeof (x as SavedScheme).id === 'string' && (x as SavedScheme).darkTheme))
+    .slice(0, 32);
+}
+
+function readSceneSlots(): SceneSlot[] {
+  const raw = readJsonSafe<unknown>(sceneSlotsFile);
+  if (!Array.isArray(raw) || raw.length === 0) return DEFAULT_SCENE_SLOTS.map((s) => ({ ...s }));
+  const byId = new Map<string, SceneSlot>();
+  for (const item of raw) {
+    if (item && typeof item === 'object' && typeof (item as SceneSlot).id === 'string') {
+      byId.set((item as SceneSlot).id, item as SceneSlot);
+    }
+  }
+  return DEFAULT_SCENE_SLOTS.map((def) => {
+    const saved = byId.get(def.id);
+    if (!saved) return { ...def };
+    return {
+      ...def,
+      ...saved,
+      id: def.id,
+      name: String(saved.name || def.name).slice(0, 16),
+    };
+  });
+}
+
 function getActiveWallpaperSrc(meta?: StudioMeta): string {
   const m = meta || loadStudioMeta();
   return m.darkTheme.wallpapers?.chat?.src || m.darkTheme.wallpapers?.home?.src || m.lightTheme.wallpapers?.chat?.src || m.lightTheme.wallpapers?.home?.src || '';
@@ -1316,6 +1459,9 @@ function preferences(){
    alpha, reading,
    filterOrder: normalizeOrder(readJsonSafe<unknown>(orderFile)),
    favorites: readFavorites(),
+   recent: readRecent(),
+   sceneSlots: readSceneSlots(),
+   savedSchemes: readSavedSchemes(),
    linked: fs.existsSync(path.join(DATA_DIR,'live-window.ready')) && fs.existsSync(path.join(DATA_DIR,'live-window')),
    style: readJsonSafe<number>(path.join(DATA_DIR,'light-style.json')) || 0,
    autoCheck: p.autoCheck !== false,
@@ -1335,9 +1481,11 @@ function preferences(){
 }
 let items:ReturnType<typeof engine>=[];
 let bingItems:BingItem[]=[];
+let articItems:ArticItem[]=[];
+let wikiItems:WikiItem[]=[];
 let folderItems:LocalFolderItem[]=[];
 server.registerTool('app_studio_action',{
- title:'Wallpaper Studio controls',
+ title:'Lumina Studio controls',
  inputSchema:{
    alpha:z.number().int().min(5).max(90).optional(),
    reading:z.number().int().min(5).max(50).optional(),
@@ -1346,8 +1494,11 @@ server.registerTool('app_studio_action',{
      'sort','status','live','stopLive','liveOptions','style','engine','preview','import','still','clip','pan','nativePreview','desktop','check','update','home','auto',
      'favorite','sidebar','sidebarImage','shuffle','shuffleNow','circadian','undo','renameAsset','exportSnapshot','importSnapshot',
      'bingFeed','bingThumb','bingApply','bingDaily','importUrl','scanFolder','folderThumb','folderImport','saveChatBlur','clearChatBlur',
+     'articFeed','articThumb','articApply','wikiFeed','wikiThumb','wikiApply','toggleColVeil','saveSceneSlot','applySceneSlot','setDesktopWallpaper',
+     'saveScheme','applyScheme','deleteScheme',
    ]),
    id:z.string().max(160).optional(),
+   topic:z.string().max(60).optional(),
    enabled:z.boolean().optional(),
    force:z.boolean().optional(),
    opacity:z.number().min(0).max(60).optional(),
@@ -1368,13 +1519,200 @@ server.registerTool('app_studio_action',{
    snapshot:z.string().max(120000).optional(),
  },
  _meta:{ui:{visibility:['app']}}
-},async ({action,id,enabled,force,alpha,reading,order,opacity,width,blur,mode,src,url,folderPath,title,base64,intervalMinutes,pool,dayPresetId,nightPresetId,dayStartHour,nightStartHour,snapshot})=>{
+},async ({action,id,topic,enabled,force,alpha,reading,order,opacity,width,blur,mode,src,url,folderPath,title,base64,intervalMinutes,pool,dayPresetId,nightPresetId,dayStartHour,nightStartHour,snapshot})=>{
  try{
   let result:Record<string,unknown>={};
   if(action==='sort'){
     const filterOrder=normalizeOrder(order);
     writeJsonAtomic(orderFile,filterOrder);
     result={filterOrder};
+  } else if(action==='articFeed'){
+    articItems=await fetchArticFeed(DATA_DIR,topic||'impressionism',Boolean(force));
+    result={items:articItems.map(({id,title,artist,date})=>({id,title,artist,date}))};
+  } else if(action==='articThumb'){
+    if(!articItems.length)articItems=await fetchArticFeed(DATA_DIR,topic||'impressionism',false);
+    const it=articItems.find(x=>x.id===id);
+    if(!it)throw Error('未找到馆藏名作条目');
+    result={dataUri:await getArticThumbDataUri(DATA_DIR,it)};
+  } else if(action==='articApply'){
+    if(!articItems.length)articItems=await fetchArticFeed(DATA_DIR,topic||'impressionism',false);
+    const it=articItems.find(x=>x.id===id);
+    if(!it)throw Error('未找到馆藏名作条目');
+    const dl=await downloadArticWallpaper(it);
+    const asset=saveCustomAssetBytes(`名画·${it.title}`,dl.ext,dl.buf);
+    result={asset,library:loadLibrary()};
+  } else if(action==='wikiFeed'){
+    wikiItems=await fetchWikiFeed(DATA_DIR,Boolean(force));
+    result={items:wikiItems.map(({id,date,title,story})=>({id,date,title,story}))};
+  } else if(action==='wikiThumb'){
+    if(!wikiItems.length)wikiItems=await fetchWikiFeed(DATA_DIR,false);
+    const it=wikiItems.find(x=>x.id===id);
+    if(!it)throw Error('未找到维基每日摄影条目');
+    result={dataUri:await getWikiThumbDataUri(DATA_DIR,it)};
+  } else if(action==='wikiApply'){
+    if(!wikiItems.length)wikiItems=await fetchWikiFeed(DATA_DIR,false);
+    const it=wikiItems.find(x=>x.id===id);
+    if(!it)throw Error('未找到维基每日摄影条目');
+    const dl=await downloadWikiWallpaper(it);
+    const asset=saveCustomAssetBytes(`维基·${it.title}`,dl.ext,dl.buf);
+    result={asset,library:loadLibrary()};
+  } else if(action==='toggleColVeil'){
+    const meta=loadStudioMeta();
+    const turnOn=enabled!==undefined?Boolean(enabled):!Boolean(meta.darkTheme.wallpapers?.chatColumn?.src?.includes('wp-colveil-'));
+    if(turnOn){
+      const veils=writeReadingVeilFiles(meta.darkTheme.seeds.background,meta.lightTheme.seeds.background,meta.syncGlobal);
+      meta.darkTheme={...meta.darkTheme,wallpapers:{...meta.darkTheme.wallpapers,chatColumn:{src:veils.darkSrc,rendering:'auto',opacity:0.92}}};
+      meta.lightTheme={...meta.lightTheme,wallpapers:{...meta.lightTheme.wallpapers,chatColumn:{src:veils.lightSrc,rendering:'auto',opacity:0.92}}};
+    } else {
+      const dw={...meta.darkTheme.wallpapers}; delete dw.chatColumn;
+      const lw={...meta.lightTheme.wallpapers}; delete lw.chatColumn;
+      meta.darkTheme={...meta.darkTheme,wallpapers:dw};
+      meta.lightTheme={...meta.lightTheme,wallpapers:lw};
+      clearReadingVeilFiles();
+    }
+    const saved=saveStudioAndThemes(meta,false);
+    result={...getFullStatePayload(),warnings:saved.warnings};
+  } else if(action==='saveScheme'){
+    const meta=loadStudioMeta();
+    const p=readStoredPrefs();
+    const homeSrc=meta.darkTheme.wallpapers?.home?.src||meta.darkTheme.wallpapers?.chat?.src||meta.lightTheme.wallpapers?.home?.src||'';
+    const libTitle=loadLibrary().find(a=>a.src===homeSrc)?.title||'我的绘境';
+    const schemeName=(title?.trim()||libTitle).slice(0,32);
+    const homePct=Math.round((meta.darkTheme.wallpapers?.home?.opacity??0.92)*100);
+    const chatPct=Math.round((meta.darkTheme.wallpapers?.chat?.opacity??0.18)*100);
+    const sbPct=p.sidebarVeil?(p.sidebarOpacity??24):0;
+    const scheme:SavedScheme={
+      id:`sch-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`,
+      name:schemeName,
+      thumbSrc:homeSrc,
+      summary:`首页 ${homePct}% · 对话 ${chatPct}%${sbPct>0?` · 侧栏 ${sbPct}%`:''}`,
+      createdAt:new Date().toISOString(),
+      syncGlobal:meta.syncGlobal,
+      darkTheme:JSON.parse(JSON.stringify(meta.darkTheme)) as AntigravityTheme,
+      lightTheme:JSON.parse(JSON.stringify(meta.lightTheme)) as AntigravityTheme,
+      sidebarVeil:Boolean(p.sidebarVeil),
+      sidebarOpacity:typeof p.sidebarOpacity==='number'?p.sidebarOpacity:24,
+      sidebarWidth:typeof p.sidebarWidth==='number'?p.sidebarWidth:260,
+      sidebarBlur:typeof p.sidebarBlur==='number'?p.sidebarBlur:12,
+      sidebarMode:p.sidebarMode==='home'?'home':'always',
+    };
+    const next=[scheme,...readSavedSchemes()].slice(0,32);
+    writeJsonAtomic(schemesFile,next);
+    result={savedSchemes:next,scheme};
+  } else if(action==='applyScheme'){
+    if(!id)throw Error('缺少方案 ID');
+    const scheme=readSavedSchemes().find(s=>s.id===id);
+    if(!scheme)throw Error('未找到该已保存方案');
+    const curP=readStoredPrefs();
+    writeJsonAtomic(prefsFile,{
+      ...curP,
+      sidebarVeil:scheme.sidebarVeil,
+      sidebarOpacity:scheme.sidebarOpacity,
+      sidebarWidth:scheme.sidebarWidth,
+      sidebarBlur:scheme.sidebarBlur,
+      sidebarMode:scheme.sidebarMode,
+    });
+    const meta=loadStudioMeta();
+    const saved=saveStudioAndThemes({
+      themeLabel:meta.themeLabel,
+      syncGlobal:scheme.syncGlobal,
+      darkEnabled:true,
+      lightEnabled:true,
+      darkTheme:scheme.darkTheme,
+      lightTheme:scheme.lightTheme,
+      updatedAt:new Date().toISOString(),
+    },true);
+    result={...getFullStatePayload(),appliedScheme:scheme.name,warnings:saved.warnings};
+  } else if(action==='deleteScheme'){
+    if(!id)throw Error('缺少方案 ID');
+    const next=readSavedSchemes().filter(s=>s.id!==id);
+    writeJsonAtomic(schemesFile,next);
+    result={savedSchemes:next};
+  } else if(action==='saveSceneSlot'){
+    if(!id)throw Error('缺少场景槽位 ID');
+    const slots=readSceneSlots();
+    const idx=slots.findIndex(s=>s.id===id);
+    if(idx===-1)throw Error('无效的场景槽位');
+    const meta=loadStudioMeta();
+    const p=readStoredPrefs();
+    const homeSrc=meta.darkTheme.wallpapers?.home?.src||meta.lightTheme.wallpapers?.home?.src||'';
+    const matchedPreset=CURATED_PRESETS.find(pr=>pr.src===homeSrc);
+    const sbAlphaHex=extractAlphaSuffix(meta.darkTheme.seeds.sidebar);
+    const cdAlphaHex=extractAlphaSuffix(meta.darkTheme.seeds.card);
+    slots[idx]={
+      id:slots[idx].id,
+      name:(title?.trim()||slots[idx].name).slice(0,16),
+      presetId:matchedPreset?.id,
+      src:homeSrc,
+      homeOp:meta.darkTheme.wallpapers?.home?.opacity??0.92,
+      chatOp:meta.darkTheme.wallpapers?.chat?.opacity??0.22,
+      sbVeil:p.sidebarVeil?(p.sidebarOpacity??24):0,
+      sbBlur:p.sidebarBlur??14,
+      sbAlpha:sbAlphaHex?Math.round((parseInt(sbAlphaHex,16)/255)*100)/100:1,
+      cardAlpha:cdAlphaHex?Math.round((parseInt(cdAlphaHex,16)/255)*100)/100:1,
+      colVeil:Boolean(meta.darkTheme.wallpapers?.chatColumn?.src?.includes('wp-colveil-')),
+    };
+    writeJsonAtomic(sceneSlotsFile,slots);
+    result={sceneSlots:slots};
+  } else if(action==='applySceneSlot'){
+    if(!id)throw Error('缺少场景槽位 ID');
+    const slot=readSceneSlots().find(s=>s.id===id);
+    if(!slot)throw Error('未找到该场景槽位');
+    const meta=loadStudioMeta();
+    const preset=CURATED_PRESETS.find(pr=>pr.id===slot.presetId)||CURATED_PRESETS.find(pr=>pr.src===slot.src)||getHeroPreset();
+    let dTheme=buildThemeFromPreset(preset,meta.themeLabel,'dark');
+    let lTheme=buildThemeFromPreset(preset,meta.themeLabel,'light');
+    if(!slot.presetId && slot.src && verifyExistingAsset(slot.src).ok){
+      dTheme.wallpapers={home:{src:slot.src,rendering:'auto',opacity:slot.homeOp},chat:{src:slot.src,rendering:'auto',opacity:slot.chatOp}};
+      lTheme.wallpapers={home:{src:slot.src,rendering:'auto',opacity:slot.homeOp},chat:{src:slot.src,rendering:'auto',opacity:slot.chatOp}};
+    } else {
+      if(dTheme.wallpapers?.home)dTheme.wallpapers.home.opacity=slot.homeOp;
+      if(dTheme.wallpapers?.chat)dTheme.wallpapers.chat.opacity=slot.chatOp;
+      if(lTheme.wallpapers?.home)lTheme.wallpapers.home.opacity=slot.homeOp;
+      if(lTheme.wallpapers?.chat)lTheme.wallpapers.chat.opacity=slot.chatOp;
+    }
+    if(slot.tint && slot.tint!=='natural'){
+      const dTinted=applyMoodTintToSeeds(dTheme.seeds,slot.tint,false);
+      const lTinted=applyMoodTintToSeeds(lTheme.seeds,slot.tint,true);
+      if(dTinted)dTheme.seeds=dTinted;
+      if(lTinted)lTheme.seeds=lTinted;
+    }
+    const sbA=Math.round(Math.max(0,Math.min(1,slot.sbAlpha))*255).toString(16).padStart(2,'0');
+    const cdA=Math.round(Math.max(0,Math.min(1,slot.cardAlpha))*255).toString(16).padStart(2,'0');
+    for(const th of [dTheme,lTheme]){
+      th.seeds.sidebar=applyAlphaToHex(th.seeds.sidebar||th.seeds.background,sbA);
+      th.seeds.sidebarStrong=th.seeds.sidebar;
+      th.seeds.card=applyAlphaToHex(th.seeds.card||th.seeds.background,cdA);
+      th.seeds.cardStrong=th.seeds.card;
+    }
+    if(slot.colVeil){
+      const veils=writeReadingVeilFiles(dTheme.seeds.background,lTheme.seeds.background,meta.syncGlobal);
+      dTheme.wallpapers={...dTheme.wallpapers,chatColumn:{src:veils.darkSrc,rendering:'auto',opacity:0.92}};
+      lTheme.wallpapers={...lTheme.wallpapers,chatColumn:{src:veils.lightSrc,rendering:'auto',opacity:0.92}};
+    } else {
+      clearReadingVeilFiles();
+    }
+    const curP=readStoredPrefs();
+    writeJsonAtomic(prefsFile,{...curP,sidebarVeil:slot.sbVeil>0,sidebarOpacity:slot.sbVeil,sidebarBlur:slot.sbBlur});
+    meta.darkTheme=dTheme;
+    meta.lightTheme=meta.syncGlobal?cloneThemeToMode(dTheme,'light',meta.themeLabel):lTheme;
+    const saved=saveStudioAndThemes(meta,true);
+    result={...getFullStatePayload(),appliedSlot:slot.name,warnings:saved.warnings};
+  } else if(action==='setDesktopWallpaper'){
+    let targetPath='';
+    if(base64){
+      const buf=Buffer.from(base64,'base64');
+      if(buf.length<16||buf.length>MAX_RASTER_BYTES||!(buf[0]===0x89&&buf[1]===0x50))throw Error('无效的桌面壁纸图像数据');
+      targetPath=path.join(DATA_DIR,'desktop-wallpaper.png');
+      fs.writeFileSync(targetPath,buf);
+    } else {
+      const activeSrc=getActiveWallpaperSrc();
+      const resolved=activeSrc?resolveContainedAssetPath(activeSrc):null;
+      if(!resolved||!fs.existsSync(resolved.absPath))throw Error('当前未启用有效壁纸');
+      targetPath=resolved.ext==='.svg'&&fs.existsSync(sidebarCachePng)?sidebarCachePng:resolved.absPath;
+    }
+    setWindowsDesktopWallpaper(targetPath);
+    result={desktopSynced:true};
   } else if(action==='bingFeed'){
     bingItems=await fetchBingFeed(DATA_DIR,Boolean(force));
     result={items:bingItems.map(({id,date,title,story})=>({id,date,title,story}))};
