@@ -40190,16 +40190,8 @@ function applyAlphaToHex(hex3, alphaHex) {
   return alphaHex === "ff" ? rgb : `${rgb}${alphaHex}`;
 }
 function preserveSurfaceTranslucency(target, prev) {
-  const sbA = extractAlphaSuffix(prev.sidebar);
-  if (sbA) {
-    target.sidebar = applyAlphaToHex(target.sidebar || target.background, sbA);
-    target.sidebarStrong = applyAlphaToHex(target.sidebarStrong || target.sidebar, sbA);
-    const sbRatio = parseInt(sbA, 16) / 255;
-    if (sbRatio < 0.75) {
-      const borderA = Math.round(sbRatio * 22).toString(16).padStart(2, "0");
-      target.border = applyAlphaToHex(target.border || "#94a3b822", borderA);
-    }
-  }
+  target.sidebar = target.background;
+  target.sidebarStrong = target.background;
   const cardA = extractAlphaSuffix(prev.card);
   if (cardA) {
     target.card = applyAlphaToHex(target.card || target.background, cardA);

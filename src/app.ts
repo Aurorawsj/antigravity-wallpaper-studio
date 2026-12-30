@@ -165,9 +165,9 @@ const DIRECT_UPLOAD_B64_LIMIT = 520 * 1024;
 const CHUNK_B64_SIZE = 320 * 1024;
 
 const FORMULAS = [
-  { key: 'cinema', label: '沉浸', home: 0.96, chat: 0.28, sbVeil: 24, sbBlur: 12, sbAlpha: 0.42, cardAlpha: 0.74 },
-  { key: 'focus', label: '专注', home: 0.88, chat: 0.14, sbVeil: 14, sbBlur: 16, sbAlpha: 0.76, cardAlpha: 0.9 },
-  { key: 'glass', label: '通透', home: 0.95, chat: 0.34, sbVeil: 30, sbBlur: 10, sbAlpha: 0.24, cardAlpha: 0.64 },
+  { key: 'cinema', label: '沉浸', home: 0.96, chat: 0.28, sbVeil: 26, sbBlur: 10, sbAlpha: 1, cardAlpha: 0.78 },
+  { key: 'focus', label: '专注', home: 0.88, chat: 0.14, sbVeil: 14, sbBlur: 14, sbAlpha: 1, cardAlpha: 0.92 },
+  { key: 'glass', label: '通透', home: 0.95, chat: 0.34, sbVeil: 32, sbBlur: 8, sbAlpha: 1, cardAlpha: 0.7 },
   { key: 'minimal', label: '极简', home: 0.86, chat: 0.1, sbVeil: 0, sbBlur: 12, sbAlpha: 1, cardAlpha: 1 },
 ] as const;
 
@@ -250,6 +250,7 @@ let compareBeforeTheme: AntigravityTheme | null = null;
 let isComparing = false;
 let armSceneSave = false;
 let activeSlotId = '';
+let splitSlidersOpen = false;
 
 // Soundscape & 25-min Focus Timer state
 let soundPopoverOpen = false;
@@ -420,8 +421,9 @@ function applyCardSurfaceAlpha(seeds: AntigravityTheme['seeds'], alpha: number):
 
 function preserveSurfaceAlpha(nextSeeds: AntigravityTheme['seeds'], prevSeeds: AntigravityTheme['seeds']): AntigravityTheme['seeds'] {
   let out = { ...nextSeeds };
-  const sb = splitHexAlpha(prevSeeds.sidebar);
-  if (sb.alpha < 0.995) out = applySidebarSurfaceAlpha(out, sb.alpha);
+  // Keep sidebar opaque & seamlessly matched to background so sidebar, home, and chat share one unified tone
+  out.sidebar = out.background;
+  out.sidebarStrong = out.background;
   const cd = splitHexAlpha(prevSeeds.card);
   if (cd.alpha < 0.995) out = applyCardSurfaceAlpha(out, cd.alpha);
   return out;
@@ -1962,15 +1964,10 @@ function renderPreviewHtml(): string {
   const sbOpPct = state!.windows ? (state!.sidebarVeil ? (state!.sidebarOpacity ?? 24) : 0) : Math.round(splitHexAlpha(realTheme.seeds.sidebar || realTheme.seeds.background).alpha * 100);
   const sbPreviewOp = sbVeilOn ? (state!.sidebarOpacity ?? 24) / 100 : 0;
   const sbBlurPx = ((state!.sidebarBlur ?? 12) * 0.42).toFixed(1);
-  const slots = state!.sceneSlots || DEFAULT_SCENE_SLOTS;
+  const unifiedPct = Math.round(Math.max(0.05, Math.min(0.6, chatOp)) * 100);
   const curTitle = peekTheme ? `灵犀预看 · ${peekTitle}` : isComparing ? '对比 · 上一方案' : (state!.library.find((a) => a.src === realWp.home?.src)?.title || '当前绘境');
 
   return `
-    <div class="scene-strip" role="group" aria-label="四大心流场景记忆槽">
-      ${slots.map((sl) => `<button type="button" class="scene-slot ${activeSlotId === sl.id ? 'active' : ''} ${armSceneSave ? 'arm-save' : ''}" data-act="scene-slot" data-id="${esc(sl.id)}" title="${armSceneSave ? `点击将当前全套氛围存入「${esc(sl.name)}」` : `一键切换「${esc(sl.name)}」心流场景`}">${armSceneSave ? `存入·${esc(sl.name)}` : esc(sl.name)}</button>`).join('')}
-      <button type="button" class="scene-save-toggle ${armSceneSave ? 'on' : ''}" data-act="arm-scene-save" title="将当前壁纸、透明度、护眼纱与色温存入任意场景槽">${armSceneSave ? '取消' : '+ 存入'}</button>
-    </div>
-
     <div class="stage" style="background:${esc(s.background)};">
       <div class="stage-side" style="background:${esc(sidebarBg)};border-right-color:${esc(borderCol)};">
         ${sideSrc ? `<img class="stage-side-img" data-asset-src="${esc(sideSrc)}" src="${esc(sideUri || '')}" style="opacity:${sideUri ? sbPreviewOp : 0};filter:blur(${sbBlurPx}px);" alt=""/>` : ''}
@@ -1984,8 +1981,8 @@ function renderPreviewHtml(): string {
         <div class="stage-top-left">
           <button type="button" class="stage-badge expand" title="全屏沉浸预览（Space）">⛶ 展开</button>
           <button type="button" class="stage-badge ${eyeWarn ? 'warn' : ''}" data-act="eye-tune" title="实时 WCAG 正文可读性评分 · 点击一键智能护眼校准">${eyeWarn ? `⚠ ${fgRatio.toFixed(1)}:1 护眼校准` : `✦ 护眼 ${fgRatio.toFixed(1)}:1`}</button>
-          ${compareBeforeTheme ? `<button type="button" class="stage-badge" data-act="hold-compare" title="按住对比切换前的壁纸与配色（快捷键 \\）">⇄ 按住对比</button>` : ''}
-          ${peekTheme ? `<span class="stage-badge peeking">灵犀预看中</span>` : ''}
+          ${compareBeforeTheme ? `<button type="button" class="stage-badge" data-act="hold-compare" title="按住对比切换前的壁纸与配色（快捷键 \\）">⇄ 对比</button>` : ''}
+          ${peekTheme ? `<span class="stage-badge peeking">灵犀预看</span>` : ''}
         </div>
         <div class="stage-float-seg">
           <button type="button" data-act="pview" data-v="home" class="${previewView === 'home' ? 'on' : ''}">首页</button>
@@ -1998,49 +1995,47 @@ function renderPreviewHtml(): string {
     <div class="quick-op">
       ${(previewView === 'home' ? homeSrc : chatSrc)?.includes('preset-live-') ? '<span class="live-hint">预览内移动鼠标泛起灵动粒子 · 桌面自动流转</span>' : ''}
       <div class="quick-head">
-        <div style="display:flex;align-items:center;gap:7px;min-width:0;">
-          <strong class="current-title" title="${esc(curTitle)}">${esc(curTitle)}</strong>
-          <button type="button" class="save-scheme-mini" data-act="save-scheme" title="保存当前整套壁纸、透明度、侧栏与配色方案，换图后可随时一键还原">+ 保存方案</button>
-        </div>
-        <div class="formulas" aria-label="一键氛围配方">
-          ${FORMULAS.map((f) => `<button type="button" class="formula-btn" data-act="formula" data-v="${f.key}" title="一键应用「${f.label}」配方">${f.label}</button>`).join('')}
-        </div>
-      </div>
-      <div class="qo-row">
-        <span class="qo-lbl">首页透明度</span>
-        <input class="range" type="range" min="0.05" max="1" step="0.01" value="${homeOp}" data-act="q-op" data-s="home" ${!realWp.home?.src ? 'disabled' : ''}/>
-        <span class="pct" data-op-readout="home">${realWp.home?.src ? `${Math.round(homeOp * 100)}%` : '关'}</span>
-      </div>
-      <div class="qo-row">
-        <span class="qo-lbl">对话透明度</span>
-        <input class="range" type="range" min="0.05" max="1" step="0.01" value="${chatOp}" data-act="q-op" data-s="chat" ${!realWp.chat?.src ? 'disabled' : ''}/>
-        <span class="pct" data-op-readout="chat">${realWp.chat?.src ? `${Math.round(chatOp * 100)}%` : '关'}</span>
-      </div>
-      <div class="qo-row">
-        <span class="qo-lbl">${state!.windows ? '侧栏透明度' : '侧栏底色'}</span>
-        <input class="range" type="range" min="0" max="${state!.windows ? 55 : 100}" step="1" value="${sbOpPct}" data-act="q-sb" ${state!.windows && !sideSrc ? 'disabled' : ''}/>
-        <span class="pct" data-op-readout="sidebar">${state!.windows ? (sbOpPct > 0 ? `${sbOpPct}%` : '关') : `${sbOpPct}%`}</span>
+        <strong class="current-title" title="${esc(curTitle)}">${esc(curTitle)}</strong>
+        <button type="button" class="save-scheme-mini" data-act="save-scheme" title="保存当前整套壁纸、透明度、侧栏与配色方案，换图后可随时一键还原">+ 保存方案</button>
       </div>
 
-      <div class="tint-syntax-row">
-        <div class="tint-dots" role="group" aria-label="情绪色温染色">
-          <span class="tint-lbl">色温</span>
-          ${MOOD_TINTS.map((m) => `<button type="button" class="tdot ${activeTint === m.key ? 'on' : ''}" style="background:${m.dot};" data-act="mood-tint" data-v="${m.key}" title="${m.label}"></button>`).join('')}
-        </div>
-        <select class="syntax-select" data-act="syntax-preset" aria-label="代码语法高亮风格" title="独立切换代码高亮风格">
-          ${SYNTAX_PRESETS.map((sp) => `<option value="${sp.key}" ${activeSyntax === sp.key ? 'selected' : ''}>代码 · ${sp.label}</option>`).join('')}
-        </select>
+      <div class="qo-row">
+        <span class="qo-lbl">全窗氛围</span>
+        <input class="range" type="range" min="8" max="50" step="1" value="${Math.max(8, Math.min(50, unifiedPct))}" data-act="q-unified" ${!realWp.home?.src ? 'disabled' : ''}/>
+        <span class="pct" data-op-readout="unified">${realWp.home?.src ? `${Math.max(8, Math.min(50, unifiedPct))}%` : '关'}</span>
       </div>
+
+      ${splitSlidersOpen ? `
+        <div class="qo-row">
+          <span class="qo-lbl">首页壁纸</span>
+          <input class="range" type="range" min="0.05" max="1" step="0.01" value="${homeOp}" data-act="q-op" data-s="home" ${!realWp.home?.src ? 'disabled' : ''}/>
+          <span class="pct" data-op-readout="home">${realWp.home?.src ? `${Math.round(homeOp * 100)}%` : '关'}</span>
+        </div>
+        <div class="qo-row">
+          <span class="qo-lbl">对话背景</span>
+          <input class="range" type="range" min="0.05" max="1" step="0.01" value="${chatOp}" data-act="q-op" data-s="chat" ${!realWp.chat?.src ? 'disabled' : ''}/>
+          <span class="pct" data-op-readout="chat">${realWp.chat?.src ? `${Math.round(chatOp * 100)}%` : '关'}</span>
+        </div>
+        <div class="qo-row">
+          <span class="qo-lbl">侧栏透显</span>
+          <input class="range" type="range" min="0" max="${state!.windows ? 55 : 100}" step="1" value="${sbOpPct}" data-act="q-sb" ${state!.windows && !sideSrc ? 'disabled' : ''}/>
+          <span class="pct" data-op-readout="sidebar">${state!.windows ? (sbOpPct > 0 ? `${sbOpPct}%` : '关') : `${sbOpPct}%`}</span>
+        </div>
+      ` : ''}
 
       <div class="quick-pills">
-        <button type="button" class="pill-toggle ${chatBlurOn ? 'on' : ''}" data-act="chat-blur" title="首页保持高清，对话区自动切换为柔焦毛玻璃版">
-          <span class="pill-dot"></span>对话柔焦
+        <button type="button" class="pill-toggle ${sbVeilOn ? 'on' : ''}" data-act="unify-all" title="将侧边栏、首页、对话区一键统一为同色同图，彻底消除左右割裂">
+          <span class="pill-dot"></span>全窗一体
         </button>
-        <button type="button" class="pill-toggle ${colVeilOn ? 'on' : ''}" data-act="col-veil" title="首创阅读护眼纱：仅在中间文字栏铺设羽化真丝薄纱，文字清透、两侧壁纸依旧呼吸">
+        <button type="button" class="pill-toggle ${colVeilOn ? 'on' : ''}" data-act="col-veil" title="中间文字栏羽化护眼纱：文字清透、两侧壁纸依旧呼吸">
           <span class="pill-dot"></span>阅读护眼纱
         </button>
-        <button type="button" class="pill-toggle" data-act="export-wall" title="导出下载当前壁纸高清原图">${IC.download}导出</button>
-        ${state!.windows ? `<button type="button" class="pill-toggle" data-act="set-desktop" title="将当前壁纸同步设为 Windows 系统桌面壁纸">${IC.desktop}设为桌面</button>` : ''}
+        <button type="button" class="pill-toggle ${chatBlurOn ? 'on' : ''}" data-act="chat-blur" title="首页保持高清，对话区切换为柔焦毛玻璃">
+          <span class="pill-dot"></span>对话柔焦
+        </button>
+        <button type="button" class="pill-toggle" data-act="toggle-split" title="展开分别调节首页、对话与侧栏透明度">
+          ${splitSlidersOpen ? '收起 ▴' : '分开调 ▾'}
+        </button>
       </div>
     </div>
 
@@ -2712,8 +2707,9 @@ function renderCustomize(): string {
       </div>
       <div class="row">
         <span class="row-label">配方备份与原图</span>
-        <div style="display:flex;gap:6px;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button type="button" class="btn-link" data-act="export-wall">导出原图</button>
+          ${state!.windows ? `<button type="button" class="btn-link" data-act="set-desktop">设为系统桌面</button>` : ''}
           <button type="button" class="btn-link" data-act="export-snap">导出 JSON</button>
           <button type="button" class="btn-link" data-act="import-snap">导入 JSON</button>
         </div>
@@ -3074,11 +3070,60 @@ function bindPreviewEvents(pCol: HTMLElement): void {
     else if (act === 'eye-tune') el.onclick = () => void smartEyeComfortTune();
     else if (act === 'export-wall') el.onclick = () => void exportCurrentWallpaper();
     else if (act === 'set-desktop') el.onclick = () => void syncToWindowsDesktop(el);
+    else if (act === 'set-desktop') el.onclick = () => void syncToWindowsDesktop(el);
     else if (act === 'mood-tint') el.onclick = () => void applyMoodTint((el.dataset.v as MoodTintKey) || 'natural');
     else if (act === 'syntax-preset') (el as HTMLSelectElement).onchange = () => applySyntaxPreset(((el as HTMLSelectElement).value as SyntaxPresetKey) || 'default');
     else if (act === 'scene-slot') el.onclick = () => void handleSceneSlotClick(el.dataset.id || '');
     else if (act === 'arm-scene-save') el.onclick = () => { armSceneSave = !armSceneSave; syncPreview(); };
     else if (act === 'save-scheme') el.onclick = () => openSaveSchemeModal();
+    else if (act === 'toggle-split') el.onclick = () => { splitSlidersOpen = !splitSlidersOpen; syncPreview(); };
+    else if (act === 'unify-all') el.onclick = async () => {
+      if (!state) return;
+      snapshotForCompare();
+      const t = { ...getEditingTheme(), wallpapers: { ...getEditingTheme().wallpapers } };
+      const mainSrc = t.wallpapers.home?.src || t.wallpapers.chat?.src;
+      if (mainSrc) {
+        const chatVal = t.wallpapers.chat?.opacity ?? 0.22;
+        t.wallpapers.home = { src: mainSrc, rendering: 'auto', opacity: Math.max(0.88, t.wallpapers.home?.opacity ?? 0.94) };
+        t.wallpapers.chat = { src: mainSrc, rendering: 'auto', opacity: chatVal };
+      }
+      // Make sidebar opaque & exact same color as main background -> zero split!
+      t.seeds = { ...t.seeds, sidebar: t.seeds.background, sidebarStrong: t.seeds.background, border: '#94a3b80a' };
+      setEditingTheme(t);
+      if (state.windows) {
+        const nextOn = !state.sidebarVeil;
+        const op = Math.max(18, Math.min(34, Math.round((t.wallpapers.chat?.opacity ?? 0.22) * 100)));
+        state.sidebarVeil = nextOn;
+        state.sidebarOpacity = nextOn ? op : 0;
+        scheduleSidebarSync({ enabled: nextOn, opacity: nextOn ? op : 0, width: 260, blur: state.sidebarBlur ?? 10, mode: 'always' });
+      }
+      syncPreview();
+      if (activeTab === 'customize') renderWorkspace();
+      await persistThemes(state.sidebarVeil ? '已开启全窗一体：侧栏、首页与对话已统一同色同图' : '已关闭侧栏壁纸透显，保持同色统一', true);
+    };
+    else if (act === 'q-unified') (el as HTMLInputElement).oninput = () => {
+      const pct = Number((el as HTMLInputElement).value);
+      const chatVal = Math.round(pct) / 100;
+      const homeVal = Math.min(1, Math.round((0.74 + chatVal * 0.52) * 100) / 100);
+      const t = { ...getEditingTheme(), wallpapers: { ...getEditingTheme().wallpapers } };
+      const mainSrc = t.wallpapers.home?.src || t.wallpapers.chat?.src;
+      if (!mainSrc) return;
+      t.wallpapers.home = { src: mainSrc, rendering: 'auto', opacity: homeVal };
+      t.wallpapers.chat = { src: mainSrc, rendering: 'auto', opacity: chatVal };
+      t.seeds = { ...t.seeds, sidebar: t.seeds.background, sidebarStrong: t.seeds.background };
+      setEditingTheme(t);
+      const ur = pCol.querySelector('[data-op-readout="unified"]'); if (ur) ur.textContent = `${pct}%`;
+      const img = pCol.querySelector<HTMLImageElement>('.stage-pane > .stage-img');
+      if (img) img.style.opacity = String(previewView === 'home' ? homeVal : chatVal);
+      if (state!.windows) {
+        state!.sidebarVeil = true;
+        state!.sidebarOpacity = pct;
+        const sideImg = pCol.querySelector<HTMLImageElement>('.stage-side-img');
+        if (sideImg) sideImg.style.opacity = String(pct / 100);
+        scheduleSidebarSync({ enabled: true, opacity: pct, width: 260, blur: state!.sidebarBlur ?? 10, mode: 'always' });
+      }
+      scheduleAutoSave();
+    };
     else if (act === 'hold-compare') {
       const stopCompare = () => { if (isComparing) { isComparing = false; syncPreview(); } };
       el.onpointerdown = (e) => { e.preventDefault(); isComparing = true; syncPreview(); window.addEventListener('pointerup', stopCompare, { once: true }); };
@@ -3235,6 +3280,7 @@ function bindWorkspace(ws: HTMLElement): void {
     else if (act === 'mood-tint-c') el.onclick = () => void applyMoodTint((el.dataset.v as MoodTintKey) || 'natural');
     else if (act === 'syntax-btn') el.onclick = () => { applySyntaxPreset((el.dataset.v as SyntaxPresetKey) || 'default'); renderWorkspace(); };
     else if (act === 'export-wall') el.onclick = () => void exportCurrentWallpaper();
+    else if (act === 'set-desktop') el.onclick = () => void syncToWindowsDesktop(el);
     else if (act === 'scan-folder') el.onclick = () => void scanFolderNow((document.getElementById('folderInput') as HTMLInputElement | null)?.value);
     else if (act === 'folder-apply') el.onclick = async () => {
       if (isStandalone) { toast('演示模式：已导入本地文件夹壁纸'); return; }

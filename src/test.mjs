@@ -155,9 +155,9 @@ try {
   assert.equal(saved.darkTheme.seeds.sidebar, '#0b10178c');
   assert.equal(saved.lightTheme.seeds.card, '#17202bb8');
 
-  // Switching presets preserves custom sidebar/card alpha translucency
+  // Switching presets keeps sidebar opaque & color-matched to background (preventing light/dark split) while preserving card translucency
   const afterPreset = await call('app_apply_preset', {presetId: presets[0].id, syncGlobal: true});
-  assert.ok(afterPreset.darkTheme.seeds.sidebar.endsWith('8c'), 'sidebar alpha preserved across presets');
+  assert.equal(afterPreset.darkTheme.seeds.sidebar, afterPreset.darkTheme.seeds.background, 'sidebar matches background cleanly');
   assert.ok(afterPreset.darkTheme.seeds.card.endsWith('b8'), 'card alpha preserved across presets');
 
   const separate = await call('app_apply_preset',{presetId:presets.at(-1).id,syncGlobal:false,targetMode:'light'});
