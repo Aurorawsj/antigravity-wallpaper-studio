@@ -1,8 +1,8 @@
 {
   "name": "wallpaper-studio",
   "displayName": "Lumina · 流光绘境",
-  "version": "3.0.0",
-  "description": "Ethereal liquid-glass wallpaper & flow atmosphere studio for Antigravity Desktop — 80 curated works, World Art Museum & Wikimedia & Bing 4K discovery, silk reading veil, live hover peek, WCAG eye-comfort tuner, 5 syntax palettes, 6 mood tints, 4 flow scene slots, and procedural nature soundscapes.",
+  "version": "3.1.0",
+  "description": "Minimalist liquid-glass wallpaper & atmosphere plugin for Antigravity Desktop — curated gallery, drag-and-drop upload, unified all-window opacity, reading silk veil, and 1-click saved schemes.",
   "logo": "assets/logo.svg",
   "author": {
     "name": "Aurorawsj",
@@ -14,8 +14,8 @@
     "url": "https://github.com/Aurorawsj/antigravity-wallpaper-studio"
   },
   "suggestedPrompts": [
-    "打开流光绘境，挑选并一键切换高雅通透的桌面壁纸",
-    "打开流光绘境浏览世界艺术馆名画与必应每日 4K 大片",
-    "打开流光绘境开启阅读护眼纱与檐下细雨心流音景"
+    "打开流光绘境，挑选并一键切换壁纸",
+    "打开流光绘境上传我自己的图片作为壁纸",
+    "打开流光绘境查看或还原我保存的壁纸方案"
   ]
 }

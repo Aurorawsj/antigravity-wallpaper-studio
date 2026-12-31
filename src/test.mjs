@@ -178,18 +178,29 @@ try {
   const slotApplied = await call('app_studio_action', {action:'applySceneSlot', id:'slot-tea'});
   assert.equal(slotApplied.appliedSlot, '清雅阅读');
   assert.ok(slotApplied.darkTheme.wallpapers.chatColumn.src.includes('wp-colveil-'), 'tea slot enables reading silk veil');
-  await call('app_studio_action', {action:'toggleColVeil', enabled:false});
-
-  // Saved Schemes (unlimited save/apply/delete full-fidelity snapshot)
+  // Saved Schemes (unlimited save/apply/delete + companion recovery edge cases)
+  await call('app_studio_action', {action:'toggleColVeil', enabled:true});
+  await call('app_studio_action', {action:'saveChatBlur', base64:sampleWebp});
   const sc1 = await call('app_studio_action', {action:'saveScheme', title:'我的专属星海方案'});
   assert.equal(sc1.savedSchemes.length, 1);
   assert.equal(sc1.savedSchemes[0].name, '我的专属星海方案');
+  // Turn off both companions (deleting temp files) and switch preset, then restore saved scheme -> must recover cleanly!
+  await call('app_studio_action', {action:'toggleColVeil', enabled:false});
+  await call('app_studio_action', {action:'clearChatBlur'});
+  await call('app_apply_preset', {presetId:'preset-cloud-sea', syncGlobal:true});
   const scApplied = await call('app_studio_action', {action:'applyScheme', id:sc1.savedSchemes[0].id});
   assert.equal(scApplied.appliedScheme, '我的专属星海方案');
+  assert.ok(scApplied.darkTheme.wallpapers.chatColumn.src.includes('wp-colveil-'), 'colVeil regenerated on scheme restore');
+  assert.equal(scApplied.darkTheme.wallpapers.chat.src, scApplied.darkTheme.wallpapers.home.src, 'missing chatblur falls back cleanly to home.src');
   const scDel = await call('app_studio_action', {action:'deleteScheme', id:sc1.savedSchemes[0].id});
   assert.equal(scDel.savedSchemes.length, 0);
+  await call('app_studio_action', {action:'toggleColVeil', enabled:false});
 
-  console.log('PASS: v3.0 Lumina (80 presets, saved schemes, reading silk veil, recent history, 4 scene slots, frosted chat blur, local folder, SSRF guard, frosted sidebar, generator SVG, shuffle, circadian, undo, GIF guard)');
+  // Reserved label rejection
+  const badLabel = await client.callTool({name:'app_save_themes', arguments:{...data, themeLabel:'Default'}});
+  assert.equal(badLabel.isError, true, 'must reject reserved built-in theme label');
+
+  console.log('PASS: v3.1 Lumina Minimal (80 presets, saved schemes + companion recovery, reserved label guard, reading silk veil, frosted chat blur, frosted sidebar, undo, GIF guard)');
 } finally {
   await client.close();
   fs.rmSync(home,{recursive:true,force:true});

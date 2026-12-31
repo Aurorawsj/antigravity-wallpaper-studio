@@ -1606,13 +1606,22 @@ server.registerTool('app_studio_action',{
       sidebarMode:scheme.sidebarMode,
     });
     const meta=loadStudioMeta();
+    const fixMissingChatBlur=(th:AntigravityTheme):AntigravityTheme=>{
+      const cloned=JSON.parse(JSON.stringify(th)) as AntigravityTheme;
+      const cSrc=cloned.wallpapers?.chat?.src;
+      const hSrc=cloned.wallpapers?.home?.src;
+      if(cSrc && cSrc.includes('wp-chatblur-') && !verifyExistingAsset(cSrc).ok && hSrc && verifyExistingAsset(hSrc).ok){
+        cloned.wallpapers!.chat={...cloned.wallpapers!.chat!,src:hSrc};
+      }
+      return cloned;
+    };
     const saved=saveStudioAndThemes({
       themeLabel:meta.themeLabel,
       syncGlobal:scheme.syncGlobal,
       darkEnabled:true,
       lightEnabled:true,
-      darkTheme:scheme.darkTheme,
-      lightTheme:scheme.lightTheme,
+      darkTheme:fixMissingChatBlur(scheme.darkTheme),
+      lightTheme:fixMissingChatBlur(scheme.lightTheme),
       updatedAt:new Date().toISOString(),
     },true);
     result={...getFullStatePayload(),appliedScheme:scheme.name,warnings:saved.warnings};

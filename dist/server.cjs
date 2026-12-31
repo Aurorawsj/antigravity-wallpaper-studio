@@ -8278,7 +8278,7 @@ function unzipSync(data, opts) {
 }
 
 // package.json
-var version = "3.0.0";
+var version = "3.1.0";
 
 // src/update.ts
 var repo = "https://github.com/Aurorawsj/antigravity-wallpaper-studio";
@@ -40720,13 +40720,22 @@ server.registerTool("app_studio_action", {
         sidebarMode: scheme.sidebarMode
       });
       const meta3 = loadStudioMeta();
+      const fixMissingChatBlur = (th) => {
+        const cloned = JSON.parse(JSON.stringify(th));
+        const cSrc = cloned.wallpapers?.chat?.src;
+        const hSrc = cloned.wallpapers?.home?.src;
+        if (cSrc && cSrc.includes("wp-chatblur-") && !verifyExistingAsset(cSrc).ok && hSrc && verifyExistingAsset(hSrc).ok) {
+          cloned.wallpapers.chat = { ...cloned.wallpapers.chat, src: hSrc };
+        }
+        return cloned;
+      };
       const saved = saveStudioAndThemes({
         themeLabel: meta3.themeLabel,
         syncGlobal: scheme.syncGlobal,
         darkEnabled: true,
         lightEnabled: true,
-        darkTheme: scheme.darkTheme,
-        lightTheme: scheme.lightTheme,
+        darkTheme: fixMissingChatBlur(scheme.darkTheme),
+        lightTheme: fixMissingChatBlur(scheme.lightTheme),
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       }, true);
       result = { ...getFullStatePayload(), appliedScheme: scheme.name, warnings: saved.warnings };
