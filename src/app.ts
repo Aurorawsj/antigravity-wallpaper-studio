@@ -1,7 +1,6 @@
 import { bindMotion } from './interaction';
 import { buildReadingVeilSvg } from './palettes';
 import { version as STUDIO_VERSION } from '../package.json';
-import { labels, defaults, normalizeOrder, bindSort, type GalleryFilter } from './filters';
 import {
   App,
   applyDocumentTheme,
@@ -59,40 +58,28 @@ interface StudioState {
   presets: CuratedPreset[];
 }
 
-type TabKey = 'gallery' | 'upload' | 'customize';
+type TabKey = 'gallery' | 'schemes';
+type SimpleFilter = 'all' | 'static' | 'animated' | 'favorites' | 'custom';
 type PreviewView = 'home' | 'chat';
-type FilmFilter = 'none' | 'cinematic' | 'morandi' | 'mono' | 'warm';
 
-interface PendingPhoto {
-  file: File;
-  objectUrl: string;
-  title: string;
-  blur: number;
-  dim: number;
-  zoom: number;
-  focusX: number;
-  focusY: number;
-  filter: FilmFilter;
-}
+const SIMPLE_FILTERS: Array<{ key: SimpleFilter; label: string }> = [
+  { key: 'all', label: '全部' },
+  { key: 'static', label: '静态' },
+  { key: 'animated', label: '动态' },
+  { key: 'favorites', label: '收藏' },
+  { key: 'custom', label: '我的' },
+];
 
 const MAX_RASTER_BYTES = 4 * 1024 * 1024;
 const MAX_SVG_BYTES = 512 * 1024;
 const DIRECT_UPLOAD_B64_LIMIT = 520 * 1024;
 const CHUNK_B64_SIZE = 320 * 1024;
 
-const FILM_FILTERS: Array<{ key: FilmFilter; label: string; css: string }> = [
-  { key: 'none', label: '原图', css: 'none' },
-  { key: 'cinematic', label: '电影青橙', css: 'contrast(1.08) saturate(1.16) hue-rotate(-6deg)' },
-  { key: 'morandi', label: '莫兰迪雾', css: 'saturate(0.74) contrast(0.92) brightness(1.04)' },
-  { key: 'mono', label: '黑白银盐', css: 'grayscale(1) contrast(1.12)' },
-  { key: 'warm', label: '暖金黄昏', css: 'sepia(0.24) saturate(1.18) brightness(0.98)' },
-];
-
 const IC = {
   check: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
   x: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+  plus: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
   arrowUp: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>`,
-  upload: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`,
   search: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>`,
   star: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2.8 14.9 8.7 21.4 9.6 16.7 14.2 17.8 20.6 12 17.6 6.2 20.6 7.3 14.2 2.6 9.6 9.1 8.7 12 2.8"/></svg>`,
   starFilled: `<svg class="ic" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2.8 14.9 8.7 21.4 9.6 16.7 14.2 17.8 20.6 12 17.6 6.2 20.6 7.3 14.2 2.6 9.6 9.1 8.7 12 2.8"/></svg>`,
@@ -121,8 +108,7 @@ let connected = false;
 let state: StudioState | null = null;
 let activeTab: TabKey = 'gallery';
 let activeMode: ThemeMode = 'dark';
-let galleryFilter: GalleryFilter = 'all';
-let filterOrder = defaults.filter((k) => k !== 'recent');
+let galleryFilter: SimpleFilter = 'all';
 let galleryQuery = '';
 let previewView: PreviewView = 'home';
 let splitSlidersOpen = false;
@@ -133,10 +119,6 @@ let sidebarSyncTimer: number | null = null;
 let lastSyncedSidebarSrc = '';
 let ambientToggle = 0;
 let lastAmbientUri = '';
-
-let uploadProgress = { active: false, pct: 0, label: '' };
-const uploadOptions = { applyNow: true, autoPalette: true, tuneBeforeUpload: true };
-let pendingPhoto: PendingPhoto | null = null;
 
 const assetCache = new Map<string, string>();
 const assetLoading = new Set<string>();
@@ -295,8 +277,7 @@ async function analyzeImageTone(dataUri: string): Promise<{ hue: number; sat: nu
           if (s < 0.12 || l < 0.06 || l > 0.94) continue;
           const w = s * (1 - Math.abs(l - 0.5) * 1.3);
           const idx = Math.floor(h / 10) % 36;
-          bins[idx] += w;
-          sBins[idx] += s * w;
+          bins[idx] += w; sBins[idx] += s * w;
         }
         const avgLum = cnt > 0 ? lumSum / cnt : 0.3;
         let best = 19, bestW = -1;
@@ -311,7 +292,7 @@ async function analyzeImageTone(dataUri: string): Promise<{ hue: number; sat: nu
 }
 
 // ============================================================================
-// Bridge & Asset Loader
+// Bridge & Assets
 // ============================================================================
 function toast(msg: string, isErr = false): void {
   const el = document.getElementById('toast');
@@ -319,7 +300,7 @@ function toast(msg: string, isErr = false): void {
   el.textContent = msg;
   el.className = `toast show${isErr ? ' error' : ''}`;
   if (toastTimer) window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => el.classList.remove('show'), 2400);
+  toastTimer = window.setTimeout(() => el.classList.remove('show'), 2200);
 }
 
 async function callServer<T = Record<string, unknown>>(name: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -342,17 +323,9 @@ function updateAmbientBackdrop(uri: string | undefined): void {
   const nextIdx = 1 - ambientToggle;
   const nextImg = layers[nextIdx];
   const prevImg = layers[ambientToggle];
-  nextImg.onload = () => {
-    nextImg.classList.add('shown');
-    prevImg.classList.remove('shown');
-    ambientToggle = nextIdx;
-  };
+  nextImg.onload = () => { nextImg.classList.add('shown'); prevImg.classList.remove('shown'); ambientToggle = nextIdx; };
   nextImg.src = uri;
-  if (nextImg.complete) {
-    nextImg.classList.add('shown');
-    prevImg.classList.remove('shown');
-    ambientToggle = nextIdx;
-  }
+  if (nextImg.complete) { nextImg.classList.add('shown'); prevImg.classList.remove('shown'); ambientToggle = nextIdx; }
 }
 
 function getCachedUri(src: string | undefined): string | undefined {
@@ -374,10 +347,7 @@ function getCachedUri(src: string | undefined): string | undefined {
 
 function enqueueAsset(src: string | undefined, highPriority = false): void {
   if (!src || isStandalone || assetCache.has(src) || assetLoading.has(src)) return;
-  if (!assetQueue.includes(src)) {
-    if (highPriority) assetQueue.unshift(src);
-    else assetQueue.push(src);
-  }
+  if (!assetQueue.includes(src)) { if (highPriority) assetQueue.unshift(src); else assetQueue.push(src); }
   pumpAssetQueue();
 }
 
@@ -406,11 +376,7 @@ function pumpAssetQueue(): void {
         }
       })
       .catch(() => {})
-      .finally(() => {
-        assetLoading.delete(src);
-        activeFetches--;
-        pumpAssetQueue();
-      });
+      .finally(() => { assetLoading.delete(src); activeFetches--; pumpAssetQueue(); });
   }
 }
 
@@ -447,15 +413,13 @@ function updateSyncDot(): void {
 function scheduleAutoSave(msg?: string): void {
   if (isStandalone) return;
   if (autoSaveTimer) window.clearTimeout(autoSaveTimer);
-  isSaving = true;
-  updateSyncDot();
+  isSaving = true; updateSyncDot();
   autoSaveTimer = window.setTimeout(() => { autoSaveTimer = null; void persistThemes(msg); }, 240);
 }
 
 async function persistThemes(successMsg?: string, changeMode = false): Promise<boolean> {
   if (!state || isStandalone) return false;
   if (isReservedLabel(state.themeLabel) || !state.themeLabel.trim()) {
-    toast('预设名不可使用系统内置保留名', true);
     isSaving = false; updateSyncDot(); return false;
   }
   isSaving = true; updateSyncDot();
@@ -475,13 +439,11 @@ async function persistThemes(successMsg?: string, changeMode = false): Promise<b
   } catch (err) {
     toast(err instanceof Error ? err.message : String(err), true);
     return false;
-  } finally {
-    isSaving = false; updateSyncDot();
-  }
+  } finally { isSaving = false; updateSyncDot(); }
 }
 
 // ============================================================================
-// Sidebar Sync, Reading Silk Veil & Frosted Chat
+// Sidebar Sync, Reading Veil & Direct 1-Click Upload
 // ============================================================================
 async function rasterizeToPngBase64(uri: string): Promise<string | null> {
   return new Promise((resolve) => {
@@ -529,64 +491,20 @@ function scheduleSidebarSync(patch: { enabled?: boolean; opacity?: number; blur?
   }, 130);
 }
 
-async function toggleChatBlur(): Promise<void> {
-  if (!state) return;
-  const t = getEditingTheme();
-  const homeSrc = t.wallpapers?.home?.src;
-  if (!homeSrc) { toast('请先选择一张壁纸', true); return; }
-  const isBlurred = Boolean(t.wallpapers?.chat?.src?.includes('wp-chatblur-'));
-  if (isStandalone) { toast(isBlurred ? '已恢复清晰对话背景' : '已切换柔焦对话背景'); return; }
-  try {
-    if (isBlurred) {
-      state = { ...state, ...(await action({ action: 'clearChatBlur' })) };
-      toast('已恢复清晰对话背景');
-      syncPreview();
-      if (activeTab === 'customize') renderWorkspace();
-      return;
-    }
-    toast('正在生成柔焦对话背景…');
-    const uri = await fetchAssetNow(homeSrc);
-    if (!uri) throw new Error('无法读取当前壁纸');
-    const dark = isDarkColor(t.seeds.background);
-    const out = await renderProcessedWebp(uri, { blur: 18, dim: dark ? 22 : 0, filter: dark ? 'none' : 'morandi' });
-    state = { ...state, ...(await action({ action: 'saveChatBlur', base64: out.base64 })) };
-    const newChatSrc = getEditingTheme().wallpapers?.chat?.src;
-    if (newChatSrc) assetCache.set(newChatSrc, out.uri);
-    previewView = 'chat';
-    toast('对话页已切换为柔焦毛玻璃版');
-    syncPreview();
-    if (activeTab === 'customize') renderWorkspace();
-  } catch (e) { toast(String(e), true); }
-}
-
 async function toggleReadingVeil(): Promise<void> {
   if (!state) return;
   const t = getEditingTheme();
   const nextOn = !Boolean(t.wallpapers?.chatColumn?.src?.includes('wp-colveil-'));
   previewView = 'chat';
-  if (isStandalone) {
-    const next = { ...t, wallpapers: { ...t.wallpapers } };
-    if (nextOn) {
-      const fakeSrc = `assets/wp-colveil-demo-${Date.now()}.svg`;
-      assetCache.set(fakeSrc, `data:image/svg+xml;utf8,${encodeURIComponent(buildReadingVeilSvg(t.seeds.background, isDarkColor(t.seeds.background)))}`);
-      next.wallpapers.chatColumn = { src: fakeSrc, rendering: 'auto', opacity: 0.92 };
-    } else delete next.wallpapers.chatColumn;
-    setEditingTheme(next);
-    syncPreview();
-    toast(nextOn ? '已开启阅读护眼纱' : '已关闭阅读护眼纱');
-    return;
-  }
+  if (isStandalone) { toast(nextOn ? '已开启阅读护眼纱' : '已关闭阅读护眼纱'); return; }
   try {
     state = { ...state, ...(await action({ action: 'toggleColVeil', enabled: nextOn })) };
     syncPreview();
-    if (activeTab === 'customize') renderWorkspace();
+    if (activeTab === 'schemes') renderWorkspace();
     toast(nextOn ? '已开启阅读护眼纱' : '已关闭阅读护眼纱');
   } catch (e) { toast(String(e), true); }
 }
 
-// ============================================================================
-// Upload & Crop
-// ============================================================================
 function toBase64(buf: ArrayBuffer | Uint8Array): string {
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
   let bin = '';
@@ -605,21 +523,15 @@ function isAnimWebp(buf: ArrayBuffer): boolean {
   return false;
 }
 
-async function renderProcessedWebp(
-  sourceUrl: string,
-  opts: { blur?: number; dim?: number; filter?: FilmFilter; zoom?: number; focusX?: number; focusY?: number } = {},
-): Promise<{ ext: '.webp'; base64: string; uri: string }> {
+async function compressToWebp(sourceUrl: string): Promise<{ ext: '.webp'; base64: string; uri: string }> {
   const img = await new Promise<HTMLImageElement>((res, rej) => {
     const el = new Image();
     el.onload = () => res(el);
     el.onerror = () => rej(new Error('无法读取该图片'));
     el.src = sourceUrl;
   });
-  const nw = img.naturalWidth || 1920, nh = img.naturalHeight || 1080;
-  const useCrop = (opts.zoom && opts.zoom > 1.01) || (opts.focusX !== undefined && Math.abs(opts.focusX - 50) > 1) || (opts.focusY !== undefined && Math.abs(opts.focusY - 50) > 1);
-  let w = nw, h = nh;
-  if (useCrop) { w = 1920; h = 1080; }
-  else if (w > 2560 || h > 2560) {
+  let w = img.naturalWidth || 1920, h = img.naturalHeight || 1080;
+  if (w > 2560 || h > 2560) {
     const r = Math.min(2560 / w, 2560 / h);
     w = Math.max(1, Math.round(w * r)); h = Math.max(1, Math.round(h * r));
   }
@@ -627,31 +539,7 @@ async function renderProcessedWebp(
   cv.width = w; cv.height = h;
   const ctx = cv.getContext('2d');
   if (!ctx) throw new Error('图片处理不可用');
-  const filterDef = FILM_FILTERS.find((f) => f.key === (opts.filter || 'none'))?.css || 'none';
-  const blurPx = opts.blur || 0;
-  const parts: string[] = [];
-  if (filterDef !== 'none') parts.push(filterDef);
-  if (blurPx > 0) parts.push(`blur(${(blurPx * (w / 1280)).toFixed(1)}px)`);
-  ctx.filter = parts.length ? parts.join(' ') : 'none';
-
-  const pad = blurPx > 0 ? Math.ceil(blurPx * 2.4 * (w / 1280)) : 0;
-  if (useCrop) {
-    const zoom = Math.max(1, Math.min(2.4, opts.zoom || 1));
-    const coverScale = Math.max((w + pad * 2) / nw, (h + pad * 2) / nh) * zoom;
-    const dw = nw * coverScale, dh = nh * coverScale;
-    const fx = Math.max(0, Math.min(100, opts.focusX ?? 50)) / 100;
-    const fy = Math.max(0, Math.min(100, opts.focusY ?? 50)) / 100;
-    ctx.drawImage(img, (w - dw) * fx, (h - dh) * fy, dw, dh);
-  } else {
-    ctx.drawImage(img, -pad, -pad, w + pad * 2, h + pad * 2);
-  }
-  ctx.filter = 'none';
-
-  const dim = Math.max(0, Math.min(0.65, (opts.dim || 0) / 100));
-  if (dim > 0) {
-    ctx.fillStyle = `rgba(6, 10, 16, ${(dim * 0.65).toFixed(3)})`;
-    ctx.fillRect(0, 0, w, h);
-  }
+  ctx.drawImage(img, 0, 0, w, h);
   let q = 0.86;
   let dataUrl = cv.toDataURL('image/webp', q);
   let b64 = dataUrl.split(',')[1] || '';
@@ -661,146 +549,67 @@ async function renderProcessedWebp(
   return { ext: '.webp', base64: b64, uri: dataUrl };
 }
 
-async function uploadEncodedAsset(title: string, finalExt: '.png' | '.jpg' | '.jpeg' | '.webp' | '.svg', b64: string, uri: string, switchAfter = true): Promise<LibraryAsset> {
-  let asset: LibraryAsset;
-  if (b64.length <= DIRECT_UPLOAD_B64_LIMIT) {
-    uploadProgress = { ...uploadProgress, active: true, pct: 75 };
-    renderWorkspace();
-    const res = await callServer<{ asset: LibraryAsset; library: LibraryAsset[] }>('app_upload_direct', { title, ext: finalExt, base64: b64 });
-    asset = res.asset;
-    if (state) state.library = res.library;
-  } else {
-    const total = Math.ceil(b64.length / CHUNK_B64_SIZE);
-    const st = await callServer<{ uploadId: string }>('app_upload_start', { title, ext: finalExt, totalChunks: total });
-    for (let i = 0; i < total; i++) {
-      uploadProgress = { ...uploadProgress, active: true, pct: Math.round(30 + ((i + 1) / total) * 62) };
-      renderWorkspace();
-      await callServer('app_upload_chunk', { uploadId: st.uploadId, index: i, chunkBase64: b64.slice(i * CHUNK_B64_SIZE, (i + 1) * CHUNK_B64_SIZE) });
-    }
-    const fin = await callServer<{ asset: LibraryAsset; library: LibraryAsset[] }>('app_upload_finish', { uploadId: st.uploadId });
-    asset = fin.asset;
-    if (state) state.library = fin.library;
-  }
-
-  assetCache.set(asset.src, uri);
-  if (switchAfter && uploadOptions.applyNow && state) {
-    const t = { ...getEditingTheme() };
-    t.wallpapers = {
-      ...t.wallpapers,
-      home: { src: asset.src, rendering: 'auto', opacity: t.wallpapers?.home?.opacity ?? 0.92 },
-      chat: { src: asset.src, rendering: 'auto', opacity: t.wallpapers?.chat?.opacity ?? 0.2 },
-    };
-    if (uploadOptions.autoPalette) {
-      const tone = await analyzeImageTone(uri);
-      t.seeds = preserveSurfaceAlpha(synthesizePalette(tone.hue, tone.sat, tone.isBright), t.seeds);
-    }
-    setEditingTheme(t);
-    await persistThemes(`已应用「${asset.title}」`, true);
-    void syncSidebarRasterIfNeeded(true);
-  } else if (switchAfter) {
-    toast(`已加入我的壁纸「${asset.title}」`);
-  }
-  if (switchAfter) { activeTab = 'gallery'; galleryFilter = 'all'; }
-  return asset;
-}
-
-function clearPendingPhoto(): void {
-  if (pendingPhoto) { URL.revokeObjectURL(pendingPhoto.objectUrl); pendingPhoto = null; }
-}
-
 async function handleSelectedFiles(fileList: FileList | File[]): Promise<void> {
   const files = Array.from(fileList);
   if (!files.length) return;
-  if (files.length === 1) { await handleSingleFile(files[0], false); return; }
-  let imported = 0;
-  try {
-    for (let i = 0; i < files.length; i++) {
-      uploadProgress = { active: true, pct: Math.round(((i + 0.3) / files.length) * 100), label: `正在导入 ${i + 1} / ${files.length}…` };
-      renderWorkspace();
-      if (await handleSingleFile(files[i], true, i === files.length - 1)) imported++;
+  let okCount = 0;
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    const m = file.name.toLowerCase().match(/\.(png|jpe?g|webp|svg)$/);
+    const origExt = m ? (`.${m[1]}` as '.png' | '.jpg' | '.jpeg' | '.webp' | '.svg') : (file.type === 'image/png' ? '.png' : file.type === 'image/webp' ? '.webp' : file.type === 'image/jpeg' ? '.jpg' : null);
+    if (!origExt) { toast('仅支持 PNG · JPG · WebP · SVG', true); continue; }
+    const title = (file.name && file.name.replace(/\.[^.]+$/, '')) || `我的壁纸-${new Date().toTimeString().slice(0, 5).replace(':', '')}`;
+    try {
+      toast(files.length > 1 ? `正在上传 ${i + 1}/${files.length}…` : '正在上传并应用…');
+      const buf = await file.arrayBuffer();
+      let finalExt = origExt, b64 = '', uri = '';
+      if (origExt === '.svg') {
+        if (buf.byteLength > MAX_SVG_BYTES) throw new Error('SVG 需 ≤ 512 KiB');
+        b64 = toBase64(buf); uri = `data:image/svg+xml;base64,${b64}`;
+      } else if (origExt === '.webp' && isAnimWebp(buf)) {
+        if (buf.byteLength > MAX_RASTER_BYTES) throw new Error('动态 WebP 需 ≤ 4 MiB');
+        b64 = toBase64(buf); uri = `data:image/webp;base64,${b64}`;
+      } else if (buf.byteLength > 800 * 1024) {
+        const obj = URL.createObjectURL(file);
+        try { const opt = await compressToWebp(obj); finalExt = opt.ext; b64 = opt.base64; uri = opt.uri; }
+        finally { URL.revokeObjectURL(obj); }
+      } else {
+        b64 = toBase64(buf);
+        const mime = origExt === '.png' ? 'image/png' : origExt === '.webp' ? 'image/webp' : 'image/jpeg';
+        uri = `data:${mime};base64,${b64}`;
+      }
+
+      let asset: LibraryAsset;
+      if (b64.length <= DIRECT_UPLOAD_B64_LIMIT) {
+        const res = await callServer<{ asset: LibraryAsset; library: LibraryAsset[] }>('app_upload_direct', { title, ext: finalExt, base64: b64 });
+        asset = res.asset;
+        if (state) state.library = res.library;
+      } else {
+        const total = Math.ceil(b64.length / CHUNK_B64_SIZE);
+        const st = await callServer<{ uploadId: string }>('app_upload_start', { title, ext: finalExt, totalChunks: total });
+        for (let k = 0; k < total; k++) {
+          await callServer('app_upload_chunk', { uploadId: st.uploadId, index: k, chunkBase64: b64.slice(k * CHUNK_B64_SIZE, (k + 1) * CHUNK_B64_SIZE) });
+        }
+        const fin = await callServer<{ asset: LibraryAsset; library: LibraryAsset[] }>('app_upload_finish', { uploadId: st.uploadId });
+        asset = fin.asset;
+        if (state) state.library = fin.library;
+      }
+      assetCache.set(asset.src, uri);
+      okCount++;
+      if (i === files.length - 1 && state) {
+        await selectCustom(asset.src, asset.title);
+      }
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err), true);
     }
-    if (imported > 0) toast(`已批量导入 ${imported} 张壁纸`);
-  } finally {
-    uploadProgress = { active: false, pct: 0, label: '' };
-    syncAll();
   }
-}
-
-async function handleSingleFile(file: File, skipStudio = false, isLastInBatch = true): Promise<boolean> {
-  const m = file.name.toLowerCase().match(/\.(png|jpe?g|webp|svg)$/);
-  const origExt = m ? (`.${m[1]}` as '.png' | '.jpg' | '.jpeg' | '.webp' | '.svg') : (file.type === 'image/png' ? '.png' : file.type === 'image/webp' ? '.webp' : file.type === 'image/jpeg' ? '.jpg' : null);
-  if (!origExt) { if (!skipStudio) toast('仅支持 PNG · JPG · WebP · SVG', true); return false; }
-
-  const title = (file.name && file.name.replace(/\.[^.]+$/, '')) || `剪贴板壁纸-${new Date().toTimeString().slice(0, 5).replace(':', '')}`;
-  const buf = await file.arrayBuffer();
-  const isStaticRaster = origExt !== '.svg' && !(origExt === '.webp' && isAnimWebp(buf));
-
-  if (!skipStudio && isStaticRaster && uploadOptions.tuneBeforeUpload) {
-    clearPendingPhoto();
-    pendingPhoto = { file, objectUrl: URL.createObjectURL(file), title, blur: 0, dim: 0, zoom: 1, focusX: 50, focusY: 50, filter: 'none' };
-    activeTab = 'upload';
-    syncChrome();
-    renderWorkspace();
-    return true;
-  }
-
-  try {
-    if (!skipStudio) { uploadProgress = { active: true, pct: 20, label: '' }; renderWorkspace(); }
-    let finalExt = origExt, b64 = '', uri = '';
-    if (origExt === '.svg') {
-      if (buf.byteLength > MAX_SVG_BYTES) throw new Error('SVG 需 ≤ 512 KiB');
-      b64 = toBase64(buf); uri = `data:image/svg+xml;base64,${b64}`;
-    } else if (origExt === '.webp' && isAnimWebp(buf)) {
-      if (buf.byteLength > MAX_RASTER_BYTES) throw new Error('动态 WebP 需 ≤ 4 MiB');
-      b64 = toBase64(buf); uri = `data:image/webp;base64,${b64}`;
-    } else if (buf.byteLength > 800 * 1024) {
-      const obj = URL.createObjectURL(file);
-      try { const opt = await renderProcessedWebp(obj); finalExt = opt.ext; b64 = opt.base64; uri = opt.uri; }
-      finally { URL.revokeObjectURL(obj); }
-    } else {
-      b64 = toBase64(buf);
-      const mime = origExt === '.png' ? 'image/png' : origExt === '.webp' ? 'image/webp' : 'image/jpeg';
-      uri = `data:${mime};base64,${b64}`;
-    }
-    await uploadEncodedAsset(title, finalExt, b64, uri, isLastInBatch);
-    return true;
-  } catch (err) {
-    toast(err instanceof Error ? err.message : String(err), true);
-    return false;
-  } finally {
-    if (!skipStudio) { uploadProgress = { active: false, pct: 0, label: '' }; syncAll(); }
-  }
-}
-
-async function commitPendingPhoto(): Promise<void> {
-  if (!pendingPhoto) return;
-  const p = pendingPhoto;
-  try {
-    uploadProgress = { active: true, pct: 25, label: '' };
-    renderWorkspace();
-    const opt = await renderProcessedWebp(p.objectUrl, { blur: p.blur, dim: p.dim, filter: p.filter, zoom: p.zoom, focusX: p.focusX, focusY: p.focusY });
-    clearPendingPhoto();
-    await uploadEncodedAsset(p.title.trim() || '自定义壁纸', opt.ext, opt.base64, opt.uri);
-  } catch (err) {
-    toast(err instanceof Error ? err.message : String(err), true);
-  } finally {
-    uploadProgress = { active: false, pct: 0, label: '' };
-    syncAll();
-  }
-}
-
-async function importLocalPath(filePath: string): Promise<void> {
-  if (!filePath.trim()) { toast('请输入图片路径', true); return; }
-  try {
-    const res = await callServer<{ asset: LibraryAsset; library: LibraryAsset[] }>('app_import_local_file', { filePath: filePath.trim() });
-    if (state) state.library = res.library;
-    await selectCustom(res.asset.src, res.asset.title);
-    activeTab = 'gallery'; galleryFilter = 'all'; syncAll();
-  } catch (err) { toast(err instanceof Error ? err.message : String(err), true); }
+  if (okCount > 1) toast(`已上传 ${okCount} 张壁纸`);
+  activeTab = 'gallery';
+  syncAll();
 }
 
 // ============================================================================
-// Selection, Schemes & Modals
+// Selection & Schemes
 // ============================================================================
 async function selectPreset(presetId: string): Promise<void> {
   if (!state) return;
@@ -837,9 +646,7 @@ async function selectPreset(presetId: string): Promise<void> {
     void syncSidebarRasterIfNeeded(true);
   } catch (err) {
     toast(err instanceof Error ? err.message : String(err), true);
-  } finally {
-    isSaving = false; updateSyncDot();
-  }
+  } finally { isSaving = false; updateSyncDot(); }
 }
 
 async function selectCustom(src: string, title: string): Promise<void> {
@@ -848,7 +655,7 @@ async function selectCustom(src: string, title: string): Promise<void> {
   t.wallpapers = {
     ...t.wallpapers,
     home: { src, rendering: 'auto', opacity: t.wallpapers?.home?.opacity ?? 0.92 },
-    chat: { src, rendering: 'auto', opacity: t.wallpapers?.chat?.opacity ?? 0.2 },
+    chat: { src, rendering: 'auto', opacity: t.wallpapers?.chat?.opacity ?? 0.22 },
   };
   const uri = await fetchAssetNow(src);
   if (uri) {
@@ -880,11 +687,11 @@ function openSaveSchemeModal(): void {
   const dlg = document.createElement('dialog');
   dlg.className = 'mini-modal';
   dlg.innerHTML = `<h3>保存当前方案</h3>
-    <p style="margin:0 0 10px;font-size:12.5px;color:var(--ink-2);">将完整保存当前壁纸、全窗透明度、侧栏透显、护眼纱与配色，换图后可随时一键还原。</p>
-    <input class="input" type="text" maxlength="32" value="${esc(defTitle)}" placeholder="给方案起个名字…"/>
+    <p style="margin:0 0 10px;font-size:12.5px;color:var(--ink-2);">保存当前壁纸、透明度、侧栏与配色，换图后随时一键还原。</p>
+    <input class="input" type="text" maxlength="32" value="${esc(defTitle)}" placeholder="方案名称…"/>
     <div class="modal-actions">
       <button type="button" class="btn" data-cancel>取消</button>
-      <button type="button" class="btn btn-cta" data-ok>保存方案</button>
+      <button type="button" class="btn btn-cta" data-ok>保存</button>
     </div>`;
   const inp = dlg.querySelector<HTMLInputElement>('input')!;
   dlg.querySelector('[data-cancel]')!.addEventListener('click', () => dlg.close());
@@ -896,7 +703,7 @@ function openSaveSchemeModal(): void {
       if (state && Array.isArray(res.savedSchemes)) state.savedSchemes = res.savedSchemes;
       dlg.close();
       toast(`已保存方案「${name}」`);
-      if (activeTab === 'customize') renderWorkspace();
+      if (activeTab === 'schemes') renderWorkspace();
     } catch (e) { toast(String(e), true); }
   };
   dlg.querySelector('[data-ok]')!.addEventListener('click', () => void submit());
@@ -915,8 +722,8 @@ async function applySavedScheme(id: string): Promise<void> {
     syncActiveCards();
     syncChrome();
     syncPreview();
-    if (activeTab === 'customize') renderWorkspace();
-    toast(`已还原方案「${res.appliedScheme || ''}」`);
+    if (activeTab === 'schemes') renderWorkspace();
+    toast(`已还原「${res.appliedScheme || ''}」`);
     void syncSidebarRasterIfNeeded(true);
   } catch (e) { toast(String(e), true); }
 }
@@ -927,14 +734,14 @@ async function deleteSavedScheme(id: string): Promise<void> {
     const res = await action({ action: 'deleteScheme', id });
     if (Array.isArray(res.savedSchemes)) state.savedSchemes = res.savedSchemes;
     renderWorkspace();
-    toast('已删除方案');
+    toast('已删除');
   } catch (e) { toast(String(e), true); }
 }
 
 function openRenameModal(src: string, currentTitle: string): void {
   const dlg = document.createElement('dialog');
   dlg.className = 'mini-modal';
-  dlg.innerHTML = `<h3>重命名壁纸</h3><input class="input" type="text" maxlength="40" value="${esc(currentTitle)}"/><div class="modal-actions"><button type="button" class="btn" data-cancel>取消</button><button type="button" class="btn btn-cta" data-ok>保存</button></div>`;
+  dlg.innerHTML = `<h3>重命名</h3><input class="input" type="text" maxlength="40" value="${esc(currentTitle)}"/><div class="modal-actions"><button type="button" class="btn" data-cancel>取消</button><button type="button" class="btn btn-cta" data-ok>保存</button></div>`;
   const inp = dlg.querySelector<HTMLInputElement>('input')!;
   dlg.querySelector('[data-cancel]')!.addEventListener('click', () => dlg.close());
   const submit = async () => {
@@ -975,11 +782,6 @@ function syncFavVisual(targetId: string): void {
     btn.classList.toggle('on', isFav);
     btn.innerHTML = isFav ? IC.starFilled : IC.star;
   });
-  const favChip = document.querySelector<HTMLElement>('.chip[data-v="favorites"]');
-  if (favChip) {
-    const cnt = (state.favorites || []).length;
-    favChip.innerHTML = `${labels.favorites}${cnt > 0 ? `<em>${cnt}</em>` : ''}`;
-  }
   if (activeTab === 'gallery' && galleryFilter === 'favorites') {
     const tiles = document.querySelector('.gallery > .tiles');
     if (tiles) { tiles.innerHTML = renderGalleryTiles(); bindWorkspace(document.querySelector('.workspace')!); observeThumbnails(); }
@@ -996,7 +798,7 @@ function syncActiveCards(): void {
 }
 
 // ============================================================================
-// Pure Minimal Renderers
+// Minimalist Renderers
 // ============================================================================
 function esc(s: string): string {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -1027,7 +829,6 @@ function renderPreviewHtml(): string {
   const borderCol = s.border || 'rgba(148,163,184,0.14)';
   const cardBorder = s.cardBorder || borderCol;
   const visualDark = isDarkColor(s.background);
-  const colVeilOn = Boolean(colSrc && colSrc.includes('wp-colveil-'));
 
   const paneContent =
     previewView === 'home'
@@ -1042,14 +843,12 @@ function renderPreviewHtml(): string {
       : `<img class="stage-img" data-asset-src="${esc(chatSrc || '')}" src="${esc(chatUri || '')}" style="opacity:${chatUri ? (wp.chat?.opacity ?? 1) : 0};" alt=""/>
          ${colSrc ? `<div class="stage-col-layer"><img data-asset-src="${esc(colSrc)}" src="${esc(colUri || '')}" style="opacity:${colUri ? (wp.chatColumn?.opacity ?? 0.92) : 0};" alt=""/></div>` : ''}
          <div class="stage-inner stage-chat-inner">
-           <div class="stage-bubble" style="background:${esc(cardBg)};border:1px solid ${esc(cardBorder)};color:${esc(s.foreground)};">侧栏、首页与对话区浑然一体</div>
-           <div class="stage-reply" style="color:${esc(s.foreground)};">
-             当前预设 · <code style="color:${esc(s.codeForeground)};">${esc(state!.themeLabel)}</code>
-           </div>
+           <div class="stage-bubble" style="background:${esc(cardBg)};border:1px solid ${esc(cardBorder)};color:${esc(s.foreground)};">侧栏、首页与对话浑然一体</div>
+           <div class="stage-reply" style="color:${esc(s.foreground)};">实时预览 · <code style="color:${esc(s.codeForeground)};">${esc(state!.themeLabel)}</code></div>
          </div>`;
 
   const homeOp = wp.home?.opacity ?? 0.92;
-  const chatOp = wp.chat?.opacity ?? 0.2;
+  const chatOp = wp.chat?.opacity ?? 0.22;
   const sideSrc = homeSrc || chatSrc;
   const sideUri = getCachedUri(sideSrc);
   if (sideSrc && !sideUri) enqueueAsset(sideSrc, true);
@@ -1071,9 +870,6 @@ function renderPreviewHtml(): string {
         <span style="background:${esc(s.foreground)};"></span>
       </div>
       <div class="stage-pane" style="background:${esc(s.background)};">
-        <div class="stage-top-left">
-          <button type="button" class="stage-badge expand" title="全屏预览">⛶ 展开</button>
-        </div>
         <div class="stage-float-seg">
           <button type="button" data-act="pview" data-v="home" class="${previewView === 'home' ? 'on' : ''}">首页</button>
           <button type="button" data-act="pview" data-v="chat" class="${previewView === 'chat' ? 'on' : ''}">对话</button>
@@ -1085,44 +881,37 @@ function renderPreviewHtml(): string {
     <div class="quick-op">
       <div class="quick-head">
         <strong class="current-title" title="${esc(curTitle)}">${esc(curTitle)}</strong>
-        <button type="button" class="save-scheme-mini" data-act="save-scheme" title="保存当前壁纸、透明度与配色，换图后可一键还原">+ 保存方案</button>
+        <button type="button" class="save-scheme-mini" data-act="save-scheme">+ 保存方案</button>
       </div>
 
       <div class="qo-row">
-        <span class="qo-lbl">全窗氛围</span>
+        <span class="qo-lbl">透明度</span>
         <input class="range" type="range" min="8" max="50" step="1" value="${unifiedPct}" data-act="q-unified" ${!wp.home?.src ? 'disabled' : ''}/>
         <span class="pct" data-op-readout="unified">${wp.home?.src ? `${unifiedPct}%` : '关'}</span>
       </div>
 
       ${splitSlidersOpen ? `
         <div class="qo-row">
-          <span class="qo-lbl">首页壁纸</span>
+          <span class="qo-lbl">首页</span>
           <input class="range" type="range" min="0.05" max="1" step="0.01" value="${homeOp}" data-act="q-op" data-s="home" ${!wp.home?.src ? 'disabled' : ''}/>
           <span class="pct" data-op-readout="home">${wp.home?.src ? `${Math.round(homeOp * 100)}%` : '关'}</span>
         </div>
         <div class="qo-row">
-          <span class="qo-lbl">对话背景</span>
+          <span class="qo-lbl">对话</span>
           <input class="range" type="range" min="0.05" max="1" step="0.01" value="${chatOp}" data-act="q-op" data-s="chat" ${!wp.chat?.src ? 'disabled' : ''}/>
           <span class="pct" data-op-readout="chat">${wp.chat?.src ? `${Math.round(chatOp * 100)}%` : '关'}</span>
         </div>
         ${state!.windows ? `
         <div class="qo-row">
-          <span class="qo-lbl">侧栏透显</span>
+          <span class="qo-lbl">侧栏</span>
           <input class="range" type="range" min="0" max="55" step="1" value="${sbOpPct}" data-act="q-sb" ${!sideSrc ? 'disabled' : ''}/>
           <span class="pct" data-op-readout="sidebar">${sbOpPct > 0 ? `${sbOpPct}%` : '关'}</span>
         </div>` : ''}
       ` : ''}
 
       <div class="quick-pills">
-        ${state!.windows ? `<button type="button" class="pill-toggle ${sbVeilOn ? 'on' : ''}" data-act="unify-all" title="侧栏、首页与对话区一键同色同图统一">
-          <span class="pill-dot"></span>全窗一体
-        </button>` : ''}
-        <button type="button" class="pill-toggle ${colVeilOn ? 'on' : ''}" data-act="col-veil" title="中间文字栏柔和护眼纱：文字更清晰，两侧保留壁纸">
-          <span class="pill-dot"></span>阅读护眼纱
-        </button>
-        <button type="button" class="pill-toggle" data-act="toggle-split">
-          ${splitSlidersOpen ? '收起 ▴' : '分开调 ▾'}
-        </button>
+        ${state!.windows ? `<button type="button" class="pill-toggle ${sbVeilOn ? 'on' : ''}" data-act="unify-all"><span class="pill-dot"></span>侧栏透显</button>` : ''}
+        <button type="button" class="pill-toggle" data-act="toggle-split">${splitSlidersOpen ? '收起 ▴' : '分开调 ▾'}</button>
       </div>
     </div>
   `;
@@ -1134,8 +923,8 @@ function renderGalleryTiles(): string {
   const q = galleryQuery.trim().toLowerCase();
   const matches = (text: string) => !q || text.toLowerCase().includes(q);
   const custom = state!.library.filter((a) => !a.builtin);
-
   const items: string[] = [];
+
   if (galleryFilter === 'all' || galleryFilter === 'custom' || galleryFilter === 'favorites') {
     for (const a of custom) {
       if (galleryFilter === 'favorites' && !favSet.has(a.src)) continue;
@@ -1148,7 +937,7 @@ function renderGalleryTiles(): string {
           <img data-asset-src="${esc(a.src)}" src="${esc(uri || '')}" style="opacity:${uri ? 1 : 0};" alt="${esc(a.title)}"/>
           <div class="photo-scrim"></div>
           <span class="photo-title">${esc(a.title)}</span>
-          <button type="button" class="photo-act-btn photo-fav ${fav ? 'on' : ''}" data-act="fav" data-id="${esc(a.src)}" title="${fav ? '取消收藏' : '收藏'}">${fav ? IC.starFilled : IC.star}</button>
+          <button type="button" class="photo-act-btn photo-fav ${fav ? 'on' : ''}" data-act="fav" data-id="${esc(a.src)}">${fav ? IC.starFilled : IC.star}</button>
           <span class="photo-check">${IC.check}</span>
           <button type="button" class="photo-act-btn photo-del" data-act="del-custom" data-src="${esc(a.src)}" title="删除">${IC.x}</button>
           <button type="button" class="photo-act-btn photo-ren" data-act="ren-custom" data-src="${esc(a.src)}" data-title="${esc(a.title)}" title="重命名">${IC.edit}</button>
@@ -1157,15 +946,11 @@ function renderGalleryTiles(): string {
   }
 
   for (const p of state!.presets) {
-    if (galleryFilter === 'favorites' && !favSet.has(p.id)) continue;
     if (galleryFilter === 'custom') continue;
-    if (galleryFilter === 'live' && p.category !== 'live') continue;
-    if (galleryFilter === 'dark_tone' && p.mode !== 'dark') continue;
-    if (galleryFilter === 'light_tone' && p.mode !== 'light') continue;
+    if (galleryFilter === 'favorites' && !favSet.has(p.id)) continue;
     if (galleryFilter === 'static' && p.animated) continue;
     if (galleryFilter === 'animated' && !p.animated) continue;
-    if ((galleryFilter === 'rich' || galleryFilter === 'cosmos' || galleryFilter === 'nature' || galleryFilter === 'zen') && p.category !== galleryFilter) continue;
-    if (!matches(`${p.title} ${p.subtitle} ${labels[p.category as GalleryFilter] || ''}`)) continue;
+    if (!matches(`${p.title} ${p.subtitle}`)) continue;
     const uri = getCachedUri(p.src);
     const active = activeHomeSrc === p.src;
     const fav = favSet.has(p.id);
@@ -1173,107 +958,41 @@ function renderGalleryTiles(): string {
       <div class="photo-card ${active ? 'active' : ''} ${uri ? 'loaded' : ''}" data-act="pick-preset" data-id="${esc(p.id)}" data-preset-src="${esc(p.src)}" role="button" tabindex="0">
         <img data-asset-src="${esc(p.src)}" src="${esc(uri || '')}" style="opacity:${uri ? 1 : 0};" alt="${esc(p.title)}"/>
         <div class="photo-scrim"></div>
-        ${p.animated ? `<span class="photo-anim">${p.category === 'live' ? '互动' : '动态'}</span>` : ''}
-        <button type="button" class="photo-act-btn photo-fav ${fav ? 'on' : ''}" data-act="fav" data-id="${esc(p.id)}" title="${fav ? '取消收藏' : '收藏'}">${fav ? IC.starFilled : IC.star}</button>
+        ${p.animated ? `<span class="photo-anim">动态</span>` : ''}
+        <button type="button" class="photo-act-btn photo-fav ${fav ? 'on' : ''}" data-act="fav" data-id="${esc(p.id)}">${fav ? IC.starFilled : IC.star}</button>
         <span class="photo-title">${esc(p.title)}</span>
         <span class="photo-check">${IC.check}</span>
       </div>`);
   }
 
   if (!items.length) {
-    return `<div class="empty-note">${galleryFilter === 'favorites' ? '悬停任意壁纸点击星标即可收藏' : '未找到匹配的壁纸'}</div>`;
+    return `<div class="empty-note">${galleryFilter === 'custom' ? '还没有上传图片，点击右上角「+ 上传图片」或直接拖入/粘贴' : galleryFilter === 'favorites' ? '悬停任意壁纸点星标即可收藏' : '没有找到匹配的壁纸'}</div>`;
   }
   return items.join('');
 }
 
 function renderGallery(): string {
-  const allCount = state!.presets.length + state!.library.filter((a) => !a.builtin).length;
-  const favCount = (state!.favorites || []).length;
-  const visibleFilters = filterOrder.filter((k) => k !== 'recent');
   return `
-    <div class="search-row">
-      <span class="search-ic">${IC.search}</span>
-      <input id="gallerySearch" class="search-input" type="search" value="${esc(galleryQuery)}" placeholder="搜索壁纸，或按 Ctrl+V 直接粘贴图片…" aria-label="搜索壁纸"/>
-      ${galleryQuery ? `<button type="button" class="search-clear" data-act="clear-search" aria-label="清空">${IC.x}</button>` : ''}
+    <div class="gallery-toolbar" style="gap:10px;">
+      <div class="filter-bar" style="padding:0;mask-image:none;-webkit-mask-image:none;">
+        ${SIMPLE_FILTERS.map((f) => `<button type="button" class="chip ${galleryFilter === f.key ? 'on' : ''}" data-act="gfilter" data-v="${f.key}">${f.label}</button>`).join('')}
+      </div>
+      <div class="search-row" style="max-width:240px;margin-left:auto;">
+        <span class="search-ic">${IC.search}</span>
+        <input id="gallerySearch" class="search-input" style="height:31px;" type="search" value="${esc(galleryQuery)}" placeholder="搜索壁纸…"/>
+        ${galleryQuery ? `<button type="button" class="search-clear" data-act="clear-search">${IC.x}</button>` : ''}
+      </div>
     </div>
-    <div class="filter-bar">
-      ${visibleFilters.map((key) => {
-        const badge = key === 'all' ? `<em>${allCount}</em>` : key === 'favorites' && favCount > 0 ? `<em>${favCount}</em>` : '';
-        return `<button type="button" class="chip ${galleryFilter === key ? 'on' : ''}" data-act="gfilter" data-v="${key}" aria-pressed="${galleryFilter === key}">${labels[key]}${badge}</button>`;
-      }).join('')}
-    </div>
-    <div class="gallery" tabindex="0" aria-label="壁纸列表" data-filter="${galleryFilter}"><div class="tiles">${renderGalleryTiles()}</div></div>
+    <div class="gallery" tabindex="0" data-filter="${galleryFilter}"><div class="tiles">${renderGalleryTiles()}</div></div>
   `;
 }
 
-function renderUpload(): string {
-  if (pendingPhoto) {
-    const filterCss = FILM_FILTERS.find((f) => f.key === pendingPhoto!.filter)?.css || 'none';
-    const imgFilter = [filterCss !== 'none' ? filterCss : '', pendingPhoto.blur > 0 ? `blur(${pendingPhoto.blur}px)` : ''].filter(Boolean).join(' ') || 'none';
-    const dimAlpha = (pendingPhoto.dim / 100) * 0.65;
-    return `
-      <div id="prepStage" class="prep-stage">
-        <img id="prepImg" src="${esc(pendingPhoto.objectUrl)}" style="filter:${imgFilter};object-position:${pendingPhoto.focusX}% ${pendingPhoto.focusY}%;transform:scale(${(pendingPhoto.zoom * (pendingPhoto.blur > 0 ? 1.07 : 1)).toFixed(3)});" alt="预览"/>
-        <div id="prepVig" class="prep-vignette" style="background:rgba(6,10,16,${dimAlpha.toFixed(2)});"></div>
-        <span class="prep-hint">拖动调整取景位置</span>
-      </div>
-      ${uploadProgress.active ? `<div class="progress"><div style="width:${uploadProgress.pct}%;"></div></div>` : ''}
-      <div class="group">
-        <div class="row-stack">
-          <div class="row-top"><span class="row-label">构图缩放</span><span class="pct" data-prep-r="zoom">${pendingPhoto.zoom.toFixed(2)}×</span></div>
-          <div class="slider-row"><input class="range" type="range" min="1" max="2.2" step="0.05" value="${pendingPhoto.zoom}" data-act="prep-zoom"/></div>
-        </div>
-        <div class="row-stack">
-          <div class="row-top"><span class="row-label">柔和虚化</span><span class="pct" data-prep-r="blur">${pendingPhoto.blur}px</span></div>
-          <div class="slider-row"><input class="range" type="range" min="0" max="18" step="1" value="${pendingPhoto.blur}" data-act="prep-blur"/></div>
-        </div>
-        <div class="row-stack">
-          <div class="row-top"><span class="row-label">压暗护眼</span><span class="pct" data-prep-r="dim">${pendingPhoto.dim}%</span></div>
-          <div class="slider-row"><input class="range" type="range" min="0" max="55" step="1" value="${pendingPhoto.dim}" data-act="prep-dim"/></div>
-        </div>
-        <div class="row-stack">
-          <span class="row-label">滤镜风格</span>
-          <div class="seg" style="width:100%;">
-            ${FILM_FILTERS.map((f) => `<button type="button" style="flex:1;" class="${pendingPhoto!.filter === f.key ? 'on' : ''}" data-act="prep-filter" data-v="${f.key}">${f.label}</button>`).join('')}
-          </div>
-        </div>
-        <div class="row">
-          <div class="field-row" style="width:100%;">
-            <input id="prepTitle" class="input" type="text" maxlength="40" value="${esc(pendingPhoto.title)}" placeholder="壁纸名称…"/>
-            <button type="button" class="btn" data-act="prep-cancel">取消</button>
-            <button type="button" class="btn btn-cta" data-act="prep-commit">保存并应用</button>
-          </div>
-        </div>
-      </div>`;
-  }
-
-  return `
-    <div id="dropzone" class="drop" role="button" tabindex="0">
-      <div class="drop-circle">${IC.upload}</div>
-      <div class="drop-title">${uploadProgress.label || '点击、拖入本地图片，或按 Ctrl+V 直接粘贴'}</div>
-      <div class="drop-sub">支持单图裁剪调色或多图批量直传 · PNG · JPG · WebP · SVG</div>
-      <input id="fileInput" type="file" multiple accept=".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml" class="hidden"/>
-    </div>
-    ${uploadProgress.active ? `<div class="progress"><div style="width:${uploadProgress.pct}%;"></div></div>` : ''}
-    <div class="group">
-      <div class="row"><span class="row-label">上传前打开构图裁剪与虚化</span>${sw(uploadOptions.tuneBeforeUpload, 'data-act="uopt" data-k="tuneBeforeUpload"')}</div>
-      <div class="row"><span class="row-label">导入后自动应用并提取配色</span>${sw(uploadOptions.applyNow, 'data-act="uopt" data-k="applyNow"')}</div>
-      <div class="row">
-        <div class="field-row" style="width:100%;">
-          <input id="localPath" class="input" type="text" placeholder="或直接粘贴本机图片路径…"/>
-          <button type="button" class="btn btn-cta" data-act="import-path">导入</button>
-        </div>
-      </div>
-    </div>`;
-}
-
-function renderCustomize(): string {
+function renderSchemes(): string {
   const t = getEditingTheme();
   const s = t.seeds;
+  const colVeilOn = Boolean(t.wallpapers?.chatColumn?.src?.includes('wp-colveil-'));
   const sbVeilOn = Boolean(state!.windows && state!.sidebarVeil);
   const sbBlur = state!.sidebarBlur ?? 10;
-  const colVeilOn = Boolean(t.wallpapers?.chatColumn?.src?.includes('wp-colveil-'));
-  const chatBlurOn = Boolean(t.wallpapers?.chat?.src?.includes('wp-chatblur-'));
   const cardAlphaPct = Math.round(splitHexAlpha(s.card || s.background).alpha * 100);
   const schemes = state!.savedSchemes || [];
   const orbs: Array<{ k: keyof AntigravityTheme['seeds']; n: string }> = [
@@ -1284,47 +1003,45 @@ function renderCustomize(): string {
     ? `<div class="scheme-grid">${schemes.map((sc) => {
         const uri = getCachedUri(sc.thumbSrc);
         if (sc.thumbSrc && !uri) enqueueAsset(sc.thumbSrc, true);
-        return `<div class="scheme-card" data-act="apply-scheme" data-id="${esc(sc.id)}" role="button" tabindex="0" title="一键还原「${esc(sc.name)}」">
+        return `<div class="scheme-card" data-act="apply-scheme" data-id="${esc(sc.id)}" role="button" tabindex="0">
           <img class="scheme-thumb" data-asset-src="${esc(sc.thumbSrc)}" src="${esc(uri || '')}" style="opacity:${uri ? 1 : 0.2};" alt="${esc(sc.name)}"/>
-          <button type="button" class="scheme-del" data-act="del-scheme" data-id="${esc(sc.id)}" title="删除方案">${IC.x}</button>
+          <button type="button" class="scheme-del" data-act="del-scheme" data-id="${esc(sc.id)}" title="删除">${IC.x}</button>
           <div class="scheme-body">
             <span class="scheme-name">${esc(sc.name)}</span>
             <span class="scheme-meta">${esc(sc.summary)}</span>
           </div>
         </div>`;
       }).join('')}</div>`
-    : `<div class="scheme-empty">调好喜欢的壁纸和透明度后，点右上角「保存当前方案」，下次换别的壁纸也能一键切回。</div>`;
+    : `<div class="scheme-empty">调好喜欢的壁纸和透明度后，点「+ 保存方案」，下次换别的壁纸也能一键还原。</div>`;
 
   return `
     <div class="group">
       <div class="group-head">
-        <div><span class="group-head-title">我的方案</span><span class="group-head-sub">${schemes.length} 套已存</span></div>
+        <div><span class="group-head-title">已存方案</span><span class="group-head-sub">${schemes.length} 套</span></div>
         <button type="button" class="btn btn-cta" style="height:29px;padding:0 12px;font-size:12.5px;" data-act="save-scheme">+ 保存当前方案</button>
       </div>
       ${schemesHtml}
     </div>
 
     <div class="group">
-      <div class="group-title">基础效果</div>
-      <div class="row"><span class="row-label">阅读护眼纱（文字清透 · 两侧留景）</span>${sw(colVeilOn, 'data-act="col-veil-sw"')}</div>
-      <div class="row"><span class="row-label">对话区柔焦毛玻璃版</span>${sw(chatBlurOn, 'data-act="chat-blur-sw"')}</div>
+      <div class="row"><span class="row-label">阅读护眼纱（文字更清晰）</span>${sw(colVeilOn, 'data-act="col-veil-sw"')}</div>
       ${state!.windows ? `
       <div class="row-stack">
-        <div class="row-top"><span class="row-label">侧栏一体透显（自适应窗口宽度）</span>${sw(sbVeilOn, 'data-act="sb-on"')}</div>
-        ${sbVeilOn ? `<div class="slider-row"><span class="sub-lbl">毛玻璃</span><input class="range" type="range" min="0" max="24" step="1" value="${sbBlur}" data-act="sb-blur"/><span class="pct" data-sb-readout="blur">${sbBlur}px</span></div>` : ''}
+        <div class="row-top"><span class="row-label">侧栏毛玻璃柔焦</span><span class="pct" data-sb-readout="blur">${sbBlur}px</span></div>
+        <div class="slider-row"><input class="range" type="range" min="0" max="24" step="1" value="${sbBlur}" data-act="sb-blur" ${!sbVeilOn ? 'disabled' : ''}/></div>
       </div>` : ''}
     </div>
 
     <details class="fold">
-      <summary><span>更多配色与偏好</span><span class="fold-sub">卡片通透 · 自定义颜色 · 重置</span>${FOLD_CHEV}</summary>
+      <summary><span>配色微调与重置</span><span class="fold-sub">卡片通透 · 主题色</span>${FOLD_CHEV}</summary>
       <div class="row-stack">
-        <div class="row-top"><span class="row-label">输入框与卡片不透明度</span><span class="pct" data-surface-readout="card">${cardAlphaPct}%</span></div>
+        <div class="row-top"><span class="row-label">输入框不透明度</span><span class="pct" data-surface-readout="card">${cardAlphaPct}%</span></div>
         <div class="slider-row"><input class="range" type="range" min="45" max="100" step="1" value="${cardAlphaPct}" data-act="card-alpha"/></div>
       </div>
       <div class="row-stack">
         <div class="row-top">
-          <span class="row-label">自定义主题色</span>
-          <button type="button" class="btn-link" data-act="auto-color">从壁纸自动取色</button>
+          <span class="row-label">主题色</span>
+          <button type="button" class="btn-link" data-act="auto-color">自动取色</button>
         </div>
         <div class="orbs">
           ${orbs.map((o) => {
@@ -1333,14 +1050,13 @@ function renderCustomize(): string {
           }).join('')}
         </div>
       </div>
-      <div class="row"><span class="row-label">深浅外观同步生效</span>${sw(state!.syncGlobal, 'data-act="toggle-sync"')}</div>
-      <div class="row"><span class="row-label">恢复出厂默认配置</span><button type="button" class="btn-link" data-act="reset">重置</button></div>
+      <div class="row"><span class="row-label">恢复默认设置</span><button type="button" class="btn-link" data-act="reset">重置</button></div>
     </details>
   `;
 }
 
 // ============================================================================
-// Persistent Shell & Surgical Updates
+// Persistent Shell
 // ============================================================================
 function paletteMode(): ThemeMode {
   return lum(getEditingTheme().seeds.background) > 0.4 ? 'light' : 'dark';
@@ -1348,7 +1064,7 @@ function paletteMode(): ThemeMode {
 
 async function switchPalette(mode: ThemeMode) {
   if (!state || mode === paletteMode()) return;
-  if (isSaving && !autoSaveTimer) return toast('正在保存，请稍后');
+  if (isSaving && !autoSaveTimer) return;
   if (autoSaveTimer) { window.clearTimeout(autoSaveTimer); autoSaveTimer = null; }
   const theme = getEditingTheme();
   const src = theme.wallpapers?.home?.src || theme.wallpapers?.chat?.src;
@@ -1359,10 +1075,9 @@ async function switchPalette(mode: ThemeMode) {
     syntax: mode === 'light' ? LIGHT_SYNTAX_BASE : DARK_SYNTAX_BASE,
   };
   setEditingTheme({ ...theme, seeds: preserveSurfaceAlpha({ ...next.seeds }, theme.seeds), syntax: { ...next.syntax } });
-  syncChrome();
-  syncPreview();
-  if (activeTab === 'customize') renderWorkspace();
-  if (!isStandalone) await persistThemes(mode === 'light' ? '已切换为浅色氛围' : '已切换为深色氛围', true);
+  syncChrome(); syncPreview();
+  if (activeTab === 'schemes') renderWorkspace();
+  if (!isStandalone) await persistThemes(mode === 'light' ? '已切换为浅色' : '已切换为深色', true);
 }
 
 function mountShell(): void {
@@ -1380,20 +1095,18 @@ function mountShell(): void {
     <header class="topbar">
       <div class="brand">
         ${BRAND_MARK}
-        <div class="brand-text">
-          <span class="brand-name">流光绘境</span>
-          <span class="brand-sub">Lumina</span>
-        </div>
+        <span class="brand-name">流光绘境</span>
         <span class="sync-dot" title="已同步"></span>
       </div>
       <nav class="seg pages" aria-label="导航">
-        <button type="button" data-nav="gallery">画廊</button>
-        <button type="button" data-nav="upload">上传</button>
-        <button type="button" data-nav="customize">方案与设置</button>
+        <button type="button" data-nav="gallery">壁纸</button>
+        <button type="button" data-nav="schemes">已存方案</button>
       </nav>
       <div class="top-actions">
-        <button type="button" class="icon-btn" data-top="undo" title="撤销上一次修改">${IC.undo}</button>
-        <div class="seg appearance" role="group" aria-label="切换深浅">
+        <button type="button" class="save-scheme-mini" style="height:30px;padding:0 11px;font-size:12.5px;" data-top="upload">${IC.plus}上传图片</button>
+        <input id="globalFileInput" type="file" multiple accept=".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml" class="hidden"/>
+        <button type="button" class="icon-btn" data-top="undo" title="撤销">${IC.undo}</button>
+        <div class="seg appearance" role="group">
           <button type="button" data-pal="light">浅色</button>
           <button type="button" data-pal="dark">深色</button>
         </div>
@@ -1413,18 +1126,25 @@ function mountShell(): void {
   });
   root.querySelector<HTMLButtonElement>('[data-top="undo"]')!.onclick = () => void triggerUndo();
 
+  const fileInp = document.getElementById('globalFileInput') as HTMLInputElement;
+  root.querySelector<HTMLButtonElement>('[data-top="upload"]')!.onclick = () => fileInp.click();
+  fileInp.onchange = () => { if (fileInp.files?.length) void handleSelectedFiles(fileInp.files); fileInp.value = ''; };
+
+  // Global drag-and-drop & Ctrl+V paste anywhere in the window!
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => {
+    e.preventDefault();
+    if (e.dataTransfer?.files?.length) void handleSelectedFiles(e.dataTransfer.files);
+  });
   window.addEventListener('paste', (e) => {
     if (document.querySelector('dialog[open]')) return;
     const items = e.clipboardData?.items;
     if (!items) return;
-    const pastedFiles: File[] = [];
+    const files: File[] = [];
     for (const item of Array.from(items)) {
-      if (item.type.startsWith('image/')) {
-        const f = item.getAsFile();
-        if (f) pastedFiles.push(f);
-      }
+      if (item.type.startsWith('image/')) { const f = item.getAsFile(); if (f) files.push(f); }
     }
-    if (pastedFiles.length) { e.preventDefault(); void handleSelectedFiles(pastedFiles); }
+    if (files.length) { e.preventDefault(); void handleSelectedFiles(files); }
   });
 }
 
@@ -1432,11 +1152,9 @@ async function triggerUndo(): Promise<void> {
   if (!state || isStandalone) return;
   try {
     state = { ...state, ...(await action({ action: 'undo' })) };
-    syncActiveCards();
-    syncChrome();
-    syncPreview();
-    if (activeTab === 'customize') renderWorkspace();
-    toast('已撤销上一次修改');
+    syncActiveCards(); syncChrome(); syncPreview();
+    if (activeTab === 'schemes') renderWorkspace();
+    toast('已撤销');
     void syncSidebarRasterIfNeeded(true);
   } catch (e) { toast(String(e), true); }
 }
@@ -1448,10 +1166,7 @@ function syncChrome(): void {
   document.documentElement.dataset.theme = tone;
   document.documentElement.style.setProperty('--aura', theme.seeds.primary || '#68d8c0');
   document.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((b) => b.classList.toggle('on', b.dataset.nav === activeTab));
-  document.querySelectorAll<HTMLButtonElement>('[data-pal]').forEach((b) => {
-    const on = b.dataset.pal === tone;
-    b.classList.toggle('on', on);
-  });
+  document.querySelectorAll<HTMLButtonElement>('[data-pal]').forEach((b) => b.classList.toggle('on', b.dataset.pal === tone));
   const undoBtn = document.querySelector<HTMLButtonElement>('[data-top="undo"]');
   if (undoBtn) undoBtn.disabled = !state.canUndo;
   updateSyncDot();
@@ -1470,18 +1185,10 @@ function renderWorkspace(): void {
   if (!ws || !state) return;
   const prevGallery = ws.querySelector<HTMLElement>('.gallery');
   const galScroll = prevGallery?.dataset.filter === galleryFilter ? prevGallery.scrollTop : 0;
-  const filterScroll = ws.querySelector('.filter-bar')?.scrollLeft || 0;
-  const wsScroll = ws.dataset.tab === activeTab ? ws.scrollTop : 0;
-
   ws.dataset.tab = activeTab;
-  ws.innerHTML = activeTab === 'gallery' ? renderGallery() : activeTab === 'upload' ? renderUpload() : renderCustomize();
-
+  ws.innerHTML = activeTab === 'gallery' ? renderGallery() : renderSchemes();
   const g = ws.querySelector<HTMLElement>('.gallery');
   if (g) g.scrollTop = galScroll;
-  const fb = ws.querySelector('.filter-bar');
-  if (fb) fb.scrollLeft = filterScroll;
-  ws.scrollTop = wsScroll;
-
   bindWorkspace(ws);
   observeThumbnails();
 }
@@ -1489,9 +1196,7 @@ function renderWorkspace(): void {
 function syncAll(): void {
   if (!state) return;
   if (!shellMounted) mountShell();
-  syncChrome();
-  syncPreview();
-  renderWorkspace();
+  syncChrome(); syncPreview(); renderWorkspace();
 }
 
 function observeThumbnails(): void {
@@ -1511,24 +1216,10 @@ function observeThumbnails(): void {
   imgs.forEach((img) => { if (img.dataset.assetSrc && !assetCache.has(img.dataset.assetSrc)) thumbObserver!.observe(img); });
 }
 
-function updatePrepPreview(): void {
-  if (!pendingPhoto) return;
-  const img = document.getElementById('prepImg') as HTMLImageElement | null;
-  if (img) {
-    const fc = FILM_FILTERS.find((f) => f.key === pendingPhoto!.filter)?.css || 'none';
-    img.style.filter = [fc !== 'none' ? fc : '', pendingPhoto.blur > 0 ? `blur(${pendingPhoto.blur}px)` : ''].filter(Boolean).join(' ') || 'none';
-    img.style.objectPosition = `${pendingPhoto.focusX}% ${pendingPhoto.focusY}%`;
-    img.style.transform = `scale(${(pendingPhoto.zoom * (pendingPhoto.blur > 0 ? 1.07 : 1)).toFixed(3)})`;
-  }
-  const vig = document.getElementById('prepVig');
-  if (vig) vig.style.background = `rgba(6,10,16,${((pendingPhoto.dim / 100) * 0.65).toFixed(2)})`;
-}
-
 function bindPreviewEvents(pCol: HTMLElement): void {
   pCol.querySelectorAll<HTMLElement>('[data-act]').forEach((el) => {
     const act = el.dataset.act;
     if (act === 'pview') el.onclick = () => { previewView = (el.dataset.v as PreviewView) || 'home'; syncPreview(); };
-    else if (act === 'col-veil') el.onclick = () => void toggleReadingVeil();
     else if (act === 'save-scheme') el.onclick = () => openSaveSchemeModal();
     else if (act === 'toggle-split') el.onclick = () => { splitSlidersOpen = !splitSlidersOpen; syncPreview(); };
     else if (act === 'unify-all') el.onclick = async () => {
@@ -1550,8 +1241,8 @@ function bindPreviewEvents(pCol: HTMLElement): void {
         scheduleSidebarSync({ enabled: nextOn, opacity: nextOn ? op : 0, blur: state.sidebarBlur ?? 10, mode: 'always' });
       }
       syncPreview();
-      if (activeTab === 'customize') renderWorkspace();
-      await persistThemes(state.sidebarVeil ? '已开启全窗一体：侧栏、首页与对话已统一' : '已关闭侧栏壁纸透显，保持同色统一', true);
+      if (activeTab === 'schemes') renderWorkspace();
+      await persistThemes(state.sidebarVeil ? '已开启侧栏透显' : '已关闭侧栏透显', true);
     };
     else if (act === 'q-unified') (el as HTMLInputElement).oninput = () => {
       const pct = Number((el as HTMLInputElement).value);
@@ -1605,25 +1296,12 @@ function bindPreviewEvents(pCol: HTMLElement): void {
   });
 }
 
-function saveOrder(order: GalleryFilter[]) {
-  filterOrder = order;
-  if (!isStandalone) void action({ action: 'sort', order }).catch(() => {});
-}
-
 function bindWorkspace(ws: HTMLElement): void {
   if (!state) return;
   bindMotion(ws);
-  const strip = ws.querySelector<HTMLElement>('.filter-bar');
-  if (strip) {
-    bindSort(strip, saveOrder);
-    strip.addEventListener('wheel', (e) => {
-      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); strip.scrollLeft += e.deltaY; }
-    }, { passive: false });
-  }
-
   ws.querySelectorAll<HTMLElement>('[data-act]').forEach((el) => {
     const act = el.dataset.act;
-    if (act === 'gfilter') el.onclick = () => { galleryFilter = (el.dataset.v as GalleryFilter) || 'all'; renderWorkspace(); };
+    if (act === 'gfilter') el.onclick = () => { galleryFilter = (el.dataset.v as SimpleFilter) || 'all'; renderWorkspace(); };
     else if (act === 'clear-search') el.onclick = () => { galleryQuery = ''; renderWorkspace(); };
     else if (act === 'fav') el.onclick = (e) => { e.stopPropagation(); void toggleFavorite(el.dataset.id || ''); };
     else if (act === 'pick-preset') {
@@ -1640,13 +1318,6 @@ function bindWorkspace(ws: HTMLElement): void {
     else if (act === 'apply-scheme') el.onclick = (e) => { if ((e.target as HTMLElement).closest('[data-act="del-scheme"]')) return; void applySavedScheme(el.dataset.id || ''); };
     else if (act === 'del-scheme') el.onclick = (e) => { e.stopPropagation(); void deleteSavedScheme(el.dataset.id || ''); };
     else if (act === 'col-veil-sw') (el as HTMLInputElement).onchange = () => void toggleReadingVeil();
-    else if (act === 'chat-blur-sw') (el as HTMLInputElement).onchange = () => void toggleChatBlur();
-    else if (act === 'sb-on') (el as HTMLInputElement).onchange = () => {
-      const on = (el as HTMLInputElement).checked; state!.sidebarVeil = on;
-      if (on && !(state!.sidebarOpacity && state!.sidebarOpacity > 0)) state!.sidebarOpacity = 24;
-      syncPreview(); renderWorkspace();
-      scheduleSidebarSync({ enabled: on, opacity: on ? (state!.sidebarOpacity || 24) : 0, blur: state!.sidebarBlur ?? 10, mode: 'always' });
-    };
     else if (act === 'sb-blur') (el as HTMLInputElement).oninput = () => {
       const val = Number((el as HTMLInputElement).value); state!.sidebarBlur = val;
       const r = ws.querySelector('[data-sb-readout="blur"]'); if (r) r.textContent = `${val}px`;
@@ -1681,42 +1352,11 @@ function bindWorkspace(ws: HTMLElement): void {
       setEditingTheme({ ...cur, seeds: preserveSurfaceAlpha(synthesizePalette(tone.hue, tone.sat, tone.isBright), cur.seeds) });
       syncChrome(); syncPreview(); renderWorkspace(); scheduleAutoSave('已自动取色');
     };
-    else if (act === 'toggle-sync') (el as HTMLInputElement).onchange = () => {
-      state!.syncGlobal = (el as HTMLInputElement).checked;
-      if (state!.syncGlobal) setEditingTheme(activeMode === 'dark' ? state!.darkTheme : state!.lightTheme);
-      syncPreview(); renderWorkspace(); scheduleAutoSave();
-    };
     else if (act === 'reset') el.onclick = async () => {
       try { state = { ...state!, ...(await callServer<StudioState>('app_reset_defaults', {})) }; toast('已恢复默认'); syncAll(); void syncSidebarRasterIfNeeded(true); }
       catch (err) { toast(err instanceof Error ? err.message : String(err), true); }
     };
-    else if (act === 'prep-zoom') (el as HTMLInputElement).oninput = () => { if (!pendingPhoto) return; pendingPhoto.zoom = Number((el as HTMLInputElement).value); const r = ws.querySelector('[data-prep-r="zoom"]'); if (r) r.textContent = `${pendingPhoto.zoom.toFixed(2)}×`; updatePrepPreview(); };
-    else if (act === 'prep-blur') (el as HTMLInputElement).oninput = () => { if (!pendingPhoto) return; pendingPhoto.blur = Number((el as HTMLInputElement).value); const r = ws.querySelector('[data-prep-r="blur"]'); if (r) r.textContent = `${pendingPhoto.blur}px`; updatePrepPreview(); };
-    else if (act === 'prep-dim') (el as HTMLInputElement).oninput = () => { if (!pendingPhoto) return; pendingPhoto.dim = Number((el as HTMLInputElement).value); const r = ws.querySelector('[data-prep-r="dim"]'); if (r) r.textContent = `${pendingPhoto.dim}%`; updatePrepPreview(); };
-    else if (act === 'prep-filter') el.onclick = () => { if (!pendingPhoto) return; pendingPhoto.filter = (el.dataset.v as FilmFilter) || 'none'; renderWorkspace(); };
-    else if (act === 'prep-cancel') el.onclick = () => { clearPendingPhoto(); renderWorkspace(); };
-    else if (act === 'prep-commit') el.onclick = () => void commitPendingPhoto();
-    else if (act === 'uopt') (el as HTMLInputElement).onchange = () => {
-      const k = el.dataset.k as keyof typeof uploadOptions;
-      uploadOptions[k] = (el as HTMLInputElement).checked;
-      if (k === 'applyNow') uploadOptions.autoPalette = uploadOptions.applyNow;
-    };
-    else if (act === 'import-path') el.onclick = () => void importLocalPath((document.getElementById('localPath') as HTMLInputElement | null)?.value || '');
   });
-
-  const prepStage = document.getElementById('prepStage');
-  if (prepStage && pendingPhoto) {
-    let dragging = false, sx = 0, sy = 0, ox = 50, oy = 50;
-    prepStage.onpointerdown = (e) => { if (!pendingPhoto) return; dragging = true; sx = e.clientX; sy = e.clientY; ox = pendingPhoto.focusX; oy = pendingPhoto.focusY; prepStage.setPointerCapture(e.pointerId); };
-    prepStage.onpointermove = (e) => {
-      if (!dragging || !pendingPhoto) return;
-      const rect = prepStage.getBoundingClientRect();
-      pendingPhoto.focusX = Math.max(0, Math.min(100, Math.round(ox - ((e.clientX - sx) / rect.width) * 100)));
-      pendingPhoto.focusY = Math.max(0, Math.min(100, Math.round(oy - ((e.clientY - sy) / rect.height) * 100)));
-      updatePrepPreview();
-    };
-    prepStage.onpointerup = prepStage.onpointercancel = () => { dragging = false; };
-  }
 
   const gallerySearch = document.getElementById('gallerySearch') as HTMLInputElement | null;
   if (gallerySearch) {
@@ -1728,24 +1368,11 @@ function bindWorkspace(ws: HTMLElement): void {
       const existingClear = row?.querySelector('.search-clear');
       if (galleryQuery && !existingClear && row) {
         const btn = document.createElement('button');
-        btn.type = 'button'; btn.className = 'search-clear'; btn.dataset.act = 'clear-search'; btn.setAttribute('aria-label', '清空'); btn.innerHTML = IC.x;
+        btn.type = 'button'; btn.className = 'search-clear'; btn.dataset.act = 'clear-search'; btn.innerHTML = IC.x;
         btn.onclick = () => { galleryQuery = ''; renderWorkspace(); };
         row.append(btn);
       } else if (!galleryQuery && existingClear) existingClear.remove();
     };
-  }
-  const prepTitle = document.getElementById('prepTitle') as HTMLInputElement | null;
-  if (prepTitle && pendingPhoto) prepTitle.oninput = () => { if (pendingPhoto) pendingPhoto.title = prepTitle.value; };
-
-  const drop = document.getElementById('dropzone');
-  const fileInp = document.getElementById('fileInput') as HTMLInputElement | null;
-  if (drop && fileInp) {
-    drop.onclick = () => fileInp.click();
-    drop.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInp.click(); } };
-    fileInp.onchange = () => { if (fileInp.files?.length) void handleSelectedFiles(fileInp.files); fileInp.value = ''; };
-    drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
-    drop.ondragleave = () => drop.classList.remove('over');
-    drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer?.files?.length) void handleSelectedFiles(e.dataTransfer.files); };
   }
 }
 
@@ -1754,7 +1381,6 @@ function bindWorkspace(ws: HTMLElement): void {
 // ============================================================================
 function applyState(payload: Record<string, unknown>): void {
   if (!payload || !payload.darkTheme || !payload.lightTheme) return;
-  if (!state && Array.isArray(payload.filterOrder)) filterOrder = normalizeOrder(payload.filterOrder).filter((k) => k !== 'recent');
   state = {
     windows: !!payload.windows,
     sidebarVeil: !!payload.sidebarVeil,
@@ -1777,7 +1403,8 @@ function applyState(payload: Record<string, unknown>): void {
     presets: (payload.presets as CuratedPreset[]) || CURATED_PRESETS,
   };
   if (state.windows && state.sidebarVeil) void syncSidebarRasterIfNeeded();
-  if (payload.initialTab === 'gallery' || payload.initialTab === 'upload' || payload.initialTab === 'customize') activeTab = payload.initialTab;
+  if (payload.initialTab === 'customize') activeTab = 'schemes';
+  else if (payload.initialTab === 'gallery') activeTab = 'gallery';
   if (payload.initialMode === 'dark' || payload.initialMode === 'light') activeMode = payload.initialMode;
   syncAll();
 }
@@ -1802,7 +1429,8 @@ async function boot(): Promise<void> {
   mcpApp.ontoolinput = ({ arguments: args }) => {
     if (args && typeof args === 'object') {
       const a = args as Record<string, unknown>;
-      if (a.initialTab === 'gallery' || a.initialTab === 'upload' || a.initialTab === 'customize') activeTab = a.initialTab;
+      if (a.initialTab === 'customize') activeTab = 'schemes';
+      else if (a.initialTab === 'gallery') activeTab = 'gallery';
       if (a.mode === 'dark' || a.mode === 'light') activeMode = a.mode;
     }
   };
