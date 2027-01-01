@@ -104,6 +104,7 @@ export interface SidebarOverlayState {
   width: number;
   blur: number;
   mode: 'always' | 'home';
+  blendStyle?: 'corner' | 'top' | 'full';
   imagePath: string;
   fallbackPath: string;
   revision: number;

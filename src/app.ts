@@ -1,5 +1,4 @@
-import { bindMotion } from './interaction';
-import { buildReadingVeilSvg } from './palettes';
+import { controls } from './controls';
 import { version as STUDIO_VERSION } from '../package.json';
 import {
   App,
@@ -37,14 +36,15 @@ interface SavedScheme {
 
 interface StudioState {
   windows?: boolean;
+  autoCheck?: boolean;
   sidebarVeil?: boolean;
   sidebarOpacity?: number;
   sidebarWidth?: number;
   sidebarBlur?: number;
   sidebarMode?: 'always' | 'home';
+  blendStyle?: 'corner' | 'top' | 'full';
   favorites?: string[];
   savedSchemes?: SavedScheme[];
-  canUndo?: boolean;
   warnings?: string[];
   pluginDirName: string;
   themeLabel: string;
@@ -62,8 +62,26 @@ type TabKey = 'gallery' | 'schemes';
 type SimpleFilter = 'all' | 'static' | 'animated' | 'favorites' | 'custom';
 type PreviewView = 'home' | 'chat';
 
+// Curated finest selection of high-taste wallpapers (eliminating noisy/filler presets while preserving full preset support)
+const EXQUISITE_IDS = new Set([
+  // Top dark & moody photography
+  'preset-starry-coast', 'preset-mist-pines', 'preset-aurora-lake', 'preset-crimson-fuji',
+  'preset-deep-cosmos', 'preset-winter-tree', 'preset-amber-canopy', 'preset-midnight-peaks',
+  'preset-purple-aurora', 'preset-violet-coast', 'preset-desert-stars', 'preset-crimson-coupe',
+  // Top light & airy photography
+  'preset-cloud-sea', 'preset-turquoise-beach', 'preset-sakura-sky', 'preset-alps-aerial',
+  'preset-morning-forest', 'preset-pastel-clouds', 'preset-white-snow', 'preset-minimal-arch',
+  // Top Song-dynasty mineral-ink & atmospheric animated SVG
+  'preset-anim-qinglv-ink', 'preset-anim-porcelain-mist', 'preset-anim-sage-breeze',
+  'preset-anim-firefly-zen', 'preset-anim-dunhuang-sand', 'preset-anim-sakura-breeze',
+  'preset-anim-obsidian-silk', 'preset-anim-indigo-wave', 'preset-anim-emerald-prism',
+  'preset-anim-aurora-curtain', 'preset-anim-lunar-phase', 'preset-anim-amber-silk',
+  // Top refined interactive scenes
+  'preset-live-polar', 'preset-live-ink', 'preset-live-lantern', 'preset-live-sakura',
+]);
+
 const SIMPLE_FILTERS: Array<{ key: SimpleFilter; label: string }> = [
-  { key: 'all', label: '全部' },
+  { key: 'all', label: '精选' },
   { key: 'static', label: '静态' },
   { key: 'animated', label: '动态' },
   { key: 'favorites', label: '收藏' },
@@ -78,16 +96,13 @@ const CHUNK_B64_SIZE = 320 * 1024;
 const IC = {
   check: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
   x: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
-  plus: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
+  plus: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
   arrowUp: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>`,
   search: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>`,
   star: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2.8 14.9 8.7 21.4 9.6 16.7 14.2 17.8 20.6 12 17.6 6.2 20.6 7.3 14.2 2.6 9.6 9.1 8.7 12 2.8"/></svg>`,
   starFilled: `<svg class="ic" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2.8 14.9 8.7 21.4 9.6 16.7 14.2 17.8 20.6 12 17.6 6.2 20.6 7.3 14.2 2.6 9.6 9.1 8.7 12 2.8"/></svg>`,
   edit: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
-  undo: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>`,
 };
-
-const FOLD_CHEV = `<svg class="fold-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>`;
 
 const BRAND_MARK = `<svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
   <defs>
@@ -106,12 +121,11 @@ const mcpApp = new App({ name: 'Lumina Studio', version: STUDIO_VERSION }, {}, {
 let shellMounted = false;
 let connected = false;
 let state: StudioState | null = null;
+let hostThemeMode: ThemeMode = 'dark';
 let activeTab: TabKey = 'gallery';
-let activeMode: ThemeMode = 'dark';
 let galleryFilter: SimpleFilter = 'all';
 let galleryQuery = '';
 let previewView: PreviewView = 'home';
-let splitSlidersOpen = false;
 let isSaving = false;
 let autoSaveTimer: number | null = null;
 let toastTimer: number | null = null;
@@ -127,27 +141,13 @@ let activeFetches = 0;
 let thumbObserver: IntersectionObserver | null = null;
 
 // ============================================================================
-// Color Helpers
+// Color & Atmospheric Blending Science (QQ-Music-style unified color wash)
 // ============================================================================
 function parseHexRgb(hex: string): [number, number, number] | null {
   const c = (hex || '').trim().replace(/^#/, '');
   if (c.length === 3) return [parseInt(c[0] + c[0], 16), parseInt(c[1] + c[1], 16), parseInt(c[2] + c[2], 16)];
   if (c.length === 6 || c.length === 8) return [parseInt(c.slice(0, 2), 16), parseInt(c.slice(2, 4), 16), parseInt(c.slice(4, 6), 16)];
   return null;
-}
-
-function splitHexAlpha(hex: string | undefined, fallbackRgb = '#12141a'): { rgb: string; alpha: number } {
-  const c = (hex || '').trim();
-  if (/^#[0-9a-fA-F]{8}$/.test(c)) return { rgb: c.slice(0, 7).toLowerCase(), alpha: parseInt(c.slice(7, 9), 16) / 255 };
-  if (/^#[0-9a-fA-F]{6}$/.test(c)) return { rgb: c.toLowerCase(), alpha: 1 };
-  if (/^#[0-9a-fA-F]{3}$/.test(c)) return { rgb: `#${c[1]}${c[1]}${c[2]}${c[2]}${c[3]}${c[3]}`.toLowerCase(), alpha: 1 };
-  return { rgb: fallbackRgb, alpha: 1 };
-}
-
-function withHexAlpha(hex: string, alpha: number): string {
-  const { rgb } = splitHexAlpha(hex);
-  const byte = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
-  return byte >= 255 ? rgb : `${rgb}${byte.toString(16).padStart(2, '0')}`;
 }
 
 function rgbToHex(r: number, g: number, b: number): string {
@@ -207,52 +207,36 @@ function isDarkColor(hex: string): boolean {
   return lum(hex || '#000000') < 0.25;
 }
 
-function applyCardSurfaceAlpha(seeds: AntigravityTheme['seeds'], alpha: number): AntigravityTheme['seeds'] {
-  const next = { ...seeds };
-  const baseCard = splitHexAlpha(next.card || next.background, next.background).rgb;
-  const val = withHexAlpha(baseCard, alpha);
-  next.card = val; next.cardStrong = val;
-  return next;
-}
-
-function preserveSurfaceAlpha(nextSeeds: AntigravityTheme['seeds'], prevSeeds: AntigravityTheme['seeds']): AntigravityTheme['seeds'] {
-  let out = { ...nextSeeds };
-  out.sidebar = out.background;
-  out.sidebarStrong = out.background;
-  const cd = splitHexAlpha(prevSeeds.card);
-  if (cd.alpha < 0.995) out = applyCardSurfaceAlpha(out, cd.alpha);
-  return out;
-}
-
 function synthesizePalette(hue: number, sat: number, preferLight: boolean): AntigravityTheme['seeds'] {
-  const accS = Math.max(0.4, Math.min(0.76, sat || 0.56));
+  const accS = Math.max(0.38, Math.min(0.72, sat || 0.52));
   if (!preferLight) {
-    const bg = rgbToHex(...hslToRgb(hue, 0.25, 0.062));
-    const card = rgbToHex(...hslToRgb(hue, 0.25, 0.108));
-    const fg = rgbToHex(...hslToRgb(hue, 0.12, 0.93));
-    const primary = rgbToHex(...hslToRgb(hue, accS, 0.64));
-    const codeFg = rgbToHex(...hslToRgb((hue + 30) % 360, 0.7, 0.76));
+    // Rich, deep atmospheric color wash (QQ-Music-style unified emerald/navy/plum base)
+    const bg = rgbToHex(...hslToRgb(hue, Math.min(0.42, accS * 0.62), 0.105));
+    const card = rgbToHex(...hslToRgb(hue, Math.min(0.36, accS * 0.55), 0.155));
+    const fg = rgbToHex(...hslToRgb(hue, 0.1, 0.94));
+    const primary = rgbToHex(...hslToRgb(hue, accS, 0.66));
+    const codeFg = rgbToHex(...hslToRgb((hue + 28) % 360, 0.68, 0.78));
     return {
       background: bg, foreground: fg, primary, primaryForeground: bestInk(primary), codeForeground: codeFg,
-      sidebar: bg, card, homeGlow: `${primary}24`, border: '#94a3b814', cardBorder: `${primary}2a`, link: primary,
+      sidebar: bg, card, homeGlow: `${primary}24`, border: '#ffffff08', cardBorder: `${primary}26`, link: primary,
       success: '#4ade80', warning: '#fbbf24', error: '#fb7185',
-      sidebarStrong: bg, cardStrong: card, borderStrong: '#94a3b830', cardBorderStrong: `${primary}44`,
+      sidebarStrong: bg, cardStrong: card, borderStrong: '#ffffff18', cardBorderStrong: `${primary}40`,
     };
   }
-  const bg = rgbToHex(...hslToRgb(hue, 0.18, 0.978));
-  const fg = rgbToHex(...hslToRgb(hue, 0.22, 0.135));
+  const bg = rgbToHex(...hslToRgb(hue, 0.18, 0.968));
+  const fg = rgbToHex(...hslToRgb(hue, 0.22, 0.14));
   let pL = 0.36;
-  let primary = rgbToHex(...hslToRgb(hue, Math.min(0.72, accS), pL));
+  let primary = rgbToHex(...hslToRgb(hue, Math.min(0.7, accS), pL));
   while (ratio('#ffffff', primary) < 4.7 && pL > 0.18) {
     pL -= 0.03;
-    primary = rgbToHex(...hslToRgb(hue, Math.min(0.72, accS), pL));
+    primary = rgbToHex(...hslToRgb(hue, Math.min(0.7, accS), pL));
   }
   return {
     background: bg, foreground: fg, primary, primaryForeground: '#ffffff',
-    codeForeground: rgbToHex(...hslToRgb((hue + 22) % 360, 0.64, 0.31)),
-    sidebar: bg, card: '#ffffff', homeGlow: `${primary}1e`, border: '#1e293b12', cardBorder: `${primary}22`, link: primary,
+    codeForeground: rgbToHex(...hslToRgb((hue + 22) % 360, 0.62, 0.32)),
+    sidebar: bg, card: '#ffffffd8', homeGlow: `${primary}1c`, border: '#1321240a', cardBorder: `${primary}22`, link: primary,
     success: '#15803d', warning: '#b45309', error: '#be123c',
-    sidebarStrong: bg, cardStrong: '#ffffff', borderStrong: '#1e293b26', cardBorderStrong: `${primary}40`,
+    sidebarStrong: bg, cardStrong: '#ffffff', borderStrong: '#1321241c', cardBorderStrong: `${primary}3c`,
   };
 }
 
@@ -264,7 +248,7 @@ async function analyzeImageTone(dataUri: string): Promise<{ hue: number; sat: nu
         const cv = document.createElement('canvas');
         cv.width = 64; cv.height = 36;
         const ctx = cv.getContext('2d');
-        if (!ctx) return resolve({ hue: 195, sat: 0.54, isBright: false });
+        if (!ctx) return resolve({ hue: 175, sat: 0.5, isBright: false });
         ctx.drawImage(img, 0, 0, 64, 36);
         const px = ctx.getImageData(0, 0, 64, 36).data;
         const bins = new Array(36).fill(0);
@@ -280,19 +264,19 @@ async function analyzeImageTone(dataUri: string): Promise<{ hue: number; sat: nu
           bins[idx] += w; sBins[idx] += s * w;
         }
         const avgLum = cnt > 0 ? lumSum / cnt : 0.3;
-        let best = 19, bestW = -1;
+        let best = 17, bestW = -1;
         for (let i = 0; i < 36; i++) if (bins[i] > bestW) { bestW = bins[i]; best = i; }
-        if (bestW <= 0) return resolve({ hue: 195, sat: 0.54, isBright: avgLum > 0.62 });
-        resolve({ hue: best * 10 + 5, sat: Math.max(0.4, Math.min(0.78, sBins[best] / bestW)), isBright: avgLum > 0.62 });
-      } catch { resolve({ hue: 195, sat: 0.54, isBright: false }); }
+        if (bestW <= 0) return resolve({ hue: 175, sat: 0.5, isBright: avgLum > 0.62 });
+        resolve({ hue: best * 10 + 5, sat: Math.max(0.38, Math.min(0.75, sBins[best] / bestW)), isBright: avgLum > 0.62 });
+      } catch { resolve({ hue: 175, sat: 0.5, isBright: false }); }
     };
-    img.onerror = () => resolve({ hue: 195, sat: 0.54, isBright: false });
+    img.onerror = () => resolve({ hue: 175, sat: 0.5, isBright: false });
     img.src = dataUri;
   });
 }
 
 // ============================================================================
-// Bridge & Assets
+// Bridge & Asset Loader
 // ============================================================================
 function toast(msg: string, isErr = false): void {
   const el = document.getElementById('toast');
@@ -314,6 +298,7 @@ async function callServer<T = Record<string, unknown>>(name: string, args: Recor
 }
 
 const action = (args: Record<string, unknown>) => callServer<any>('app_studio_action', args);
+const checkVersion = controls(action, toast);
 
 function updateAmbientBackdrop(uri: string | undefined): void {
   if (!uri || uri === lastAmbientUri) return;
@@ -331,17 +316,7 @@ function updateAmbientBackdrop(uri: string | undefined): void {
 function getCachedUri(src: string | undefined): string | undefined {
   if (!src) return undefined;
   if (assetCache.has(src)) return assetCache.get(src);
-  if (isStandalone) {
-    if (src.includes('wp-colveil-')) {
-      const dark = isDarkColor(getEditingTheme().seeds.background);
-      const svgUri = `data:image/svg+xml;utf8,${encodeURIComponent(buildReadingVeilSvg(getEditingTheme().seeds.background, dark))}`;
-      assetCache.set(src, svgUri);
-      return svgUri;
-    }
-    const rel = `../${src}`;
-    assetCache.set(src, rel);
-    return rel;
-  }
+  if (isStandalone) { const rel = `../${src}`; assetCache.set(src, rel); return rel; }
   return undefined;
 }
 
@@ -361,7 +336,7 @@ function pumpAssetQueue(): void {
       .then((res) => {
         if (res.dataUri) {
           assetCache.set(src, res.dataUri);
-          const curHome = state ? getEditingTheme().wallpapers?.home?.src : '';
+          const curHome = state ? getActiveTheme().wallpapers?.home?.src : '';
           if (src === curHome) updateAmbientBackdrop(res.dataUri);
           document.querySelectorAll<HTMLImageElement>(`img[data-asset-src="${CSS.escape(src)}"]`).forEach((img) => {
             img.src = res.dataUri!;
@@ -370,7 +345,7 @@ function pumpAssetQueue(): void {
               img.style.opacity = state?.windows && state?.sidebarVeil ? String((state.sidebarOpacity ?? 24) / 100) : '0';
             } else {
               const surface = img.closest('.stage-col-layer') ? 'chatColumn' : img.classList.contains('stage-home-mask') ? 'home' : 'chat';
-              img.style.opacity = img.closest('.stage') ? String(getEditingTheme().wallpapers?.[surface]?.opacity ?? 1) : '1';
+              img.style.opacity = img.closest('.stage') ? String(getActiveTheme().wallpapers?.[surface]?.opacity ?? 1) : '1';
             }
           });
         }
@@ -390,19 +365,22 @@ async function fetchAssetNow(src: string): Promise<string | undefined> {
   return undefined;
 }
 
-function getEditingTheme(): AntigravityTheme {
+function getActiveTheme(): AntigravityTheme {
   if (!state) throw new Error('No state');
   if (state.syncGlobal) return state.darkTheme;
-  return activeMode === 'dark' ? state.darkTheme : state.lightTheme;
+  return hostThemeMode === 'light' ? state.lightTheme : state.darkTheme;
 }
 
-function setEditingTheme(next: AntigravityTheme): void {
+function setActiveThemeBoth(next: AntigravityTheme): void {
   if (!state) return;
   if (state.syncGlobal) {
     state.darkTheme = { ...next, id: 'wallpaper-dark', mode: 'dark' };
     state.lightTheme = { ...next, id: 'wallpaper-light', mode: 'light' };
-  } else if (activeMode === 'dark') state.darkTheme = next;
-  else state.lightTheme = next;
+  } else if (hostThemeMode === 'light') {
+    state.lightTheme = { ...next, id: 'wallpaper-light', mode: 'light' };
+  } else {
+    state.darkTheme = { ...next, id: 'wallpaper-dark', mode: 'dark' };
+  }
 }
 
 function updateSyncDot(): void {
@@ -443,7 +421,7 @@ async function persistThemes(successMsg?: string, changeMode = false): Promise<b
 }
 
 // ============================================================================
-// Sidebar Sync, Reading Veil & Direct 1-Click Upload
+// Sidebar Sync & 1-Click Direct Upload
 // ============================================================================
 async function rasterizeToPngBase64(uri: string): Promise<string | null> {
   return new Promise((resolve) => {
@@ -467,7 +445,7 @@ async function rasterizeToPngBase64(uri: string): Promise<string | null> {
 
 async function syncSidebarRasterIfNeeded(force = false): Promise<void> {
   if (isStandalone || !state?.windows || !state.sidebarVeil) return;
-  const t = getEditingTheme();
+  const t = getActiveTheme();
   const src = t.wallpapers?.home?.src || t.wallpapers?.chat?.src;
   if (!src || (!force && lastSyncedSidebarSrc === src)) return;
   if (!src.toLowerCase().endsWith('.svg') && !src.toLowerCase().endsWith('.webp')) { lastSyncedSidebarSrc = src; return; }
@@ -478,7 +456,7 @@ async function syncSidebarRasterIfNeeded(force = false): Promise<void> {
   try { await action({ action: 'sidebarImage', src, base64: b64 }); lastSyncedSidebarSrc = src; } catch {}
 }
 
-function scheduleSidebarSync(patch: { enabled?: boolean; opacity?: number; blur?: number; mode?: 'always' | 'home' }): void {
+function scheduleSidebarSync(patch: { enabled?: boolean; opacity?: number; blur?: number; mode?: 'always' | 'home'; blendStyle?: 'corner' | 'top' | 'full' }): void {
   if (isStandalone || !state?.windows) return;
   if (sidebarSyncTimer) window.clearTimeout(sidebarSyncTimer);
   sidebarSyncTimer = window.setTimeout(async () => {
@@ -489,20 +467,6 @@ function scheduleSidebarSync(patch: { enabled?: boolean; opacity?: number; blur?
       if (state?.sidebarVeil) void syncSidebarRasterIfNeeded();
     } catch (e) { toast(String(e), true); }
   }, 130);
-}
-
-async function toggleReadingVeil(): Promise<void> {
-  if (!state) return;
-  const t = getEditingTheme();
-  const nextOn = !Boolean(t.wallpapers?.chatColumn?.src?.includes('wp-colveil-'));
-  previewView = 'chat';
-  if (isStandalone) { toast(nextOn ? '已开启阅读护眼纱' : '已关闭阅读护眼纱'); return; }
-  try {
-    state = { ...state, ...(await action({ action: 'toggleColVeil', enabled: nextOn })) };
-    syncPreview();
-    if (activeTab === 'schemes') renderWorkspace();
-    toast(nextOn ? '已开启阅读护眼纱' : '已关闭阅读护眼纱');
-  } catch (e) { toast(String(e), true); }
 }
 
 function toBase64(buf: ArrayBuffer | Uint8Array): string {
@@ -596,9 +560,7 @@ async function handleSelectedFiles(fileList: FileList | File[]): Promise<void> {
       }
       assetCache.set(asset.src, uri);
       okCount++;
-      if (i === files.length - 1 && state) {
-        await selectCustom(asset.src, asset.title);
-      }
+      if (i === files.length - 1 && state) await selectCustom(asset.src, asset.title);
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), true);
     }
@@ -609,7 +571,7 @@ async function handleSelectedFiles(fileList: FileList | File[]): Promise<void> {
 }
 
 // ============================================================================
-// Selection & Schemes
+// Selection, Appearance Mode (Light / Dark / System) & Schemes
 // ============================================================================
 async function selectPreset(presetId: string): Promise<void> {
   if (!state) return;
@@ -617,77 +579,111 @@ async function selectPreset(presetId: string): Promise<void> {
   if (!preset) return;
   if (autoSaveTimer) { window.clearTimeout(autoSaveTimer); autoSaveTimer = null; isSaving = false; }
 
-  const prevCol = state.darkTheme.wallpapers?.chatColumn;
-  const builtDark = buildThemeFromPreset(preset, state.themeLabel, 'dark');
-  const builtLight = buildThemeFromPreset(preset, state.themeLabel, 'light');
-  builtDark.seeds = preserveSurfaceAlpha(builtDark.seeds, state.darkTheme.seeds);
-  builtLight.seeds = preserveSurfaceAlpha(builtLight.seeds, state.lightTheme.seeds);
-  if (prevCol?.src?.includes('wp-colveil-')) {
-    builtDark.wallpapers = { ...builtDark.wallpapers, chatColumn: prevCol };
-    builtLight.wallpapers = { ...builtLight.wallpapers, chatColumn: prevCol };
+  const darkBuilt = buildThemeFromPreset(preset, state.themeLabel, 'dark');
+  const lightBuilt = buildThemeFromPreset(preset, state.themeLabel, 'light');
+  darkBuilt.seeds.sidebar = darkBuilt.seeds.background;
+  darkBuilt.seeds.sidebarStrong = darkBuilt.seeds.background;
+  lightBuilt.seeds.sidebar = lightBuilt.seeds.background;
+  lightBuilt.seeds.sidebarStrong = lightBuilt.seeds.background;
+
+  if (state.syncGlobal) {
+    state.darkTheme = darkBuilt;
+    state.lightTheme = lightBuilt;
+  } else {
+    // Follow System: keep matching dark seeds in dark slot and light seeds in light slot for the SAME wallpaper!
+    const [h, sat] = rgbToHsl(...(parseHexRgb(preset.seeds.primary) || [45, 140, 140]));
+    state.darkTheme = { ...darkBuilt, seeds: preset.mode === 'dark' ? darkBuilt.seeds : synthesizePalette(h, sat, false), syntax: DARK_SYNTAX_BASE };
+    state.lightTheme = { ...lightBuilt, seeds: preset.mode === 'light' ? lightBuilt.seeds : synthesizePalette(h, sat, true), syntax: LIGHT_SYNTAX_BASE };
   }
-  if (state.syncGlobal) { state.darkTheme = builtDark; state.lightTheme = builtLight; }
-  else if (activeMode === 'dark') state.darkTheme = builtDark;
-  else state.lightTheme = builtLight;
 
-  syncActiveCards();
-  syncChrome();
-  syncPreview();
-
+  syncActiveCards(); syncChrome(); syncPreview();
   if (isStandalone) return;
-  try {
-    isSaving = true; updateSyncDot();
-    const res = await callServer<StudioState>('app_apply_preset', { presetId, applyPalette: true, syncGlobal: state.syncGlobal, targetMode: activeMode });
-    state = { ...state, ...res };
-    syncChrome();
-    syncPreview();
-    if (res.warnings?.length) toast(res.warnings[0], true);
-    else toast(`已应用「${preset.title}」`);
+  if (state.syncGlobal) {
+    try {
+      isSaving = true; updateSyncDot();
+      const res = await callServer<StudioState>('app_apply_preset', { presetId, applyPalette: true, syncGlobal: true });
+      state = { ...state, ...res };
+      syncChrome(); syncPreview();
+      toast(`已应用「${preset.title}」`);
+      void syncSidebarRasterIfNeeded(true);
+    } catch (err) { toast(err instanceof Error ? err.message : String(err), true); }
+    finally { isSaving = false; updateSyncDot(); }
+  } else {
+    await persistThemes(`已应用「${preset.title}」（随系统深浅）`, false);
     void syncSidebarRasterIfNeeded(true);
-  } catch (err) {
-    toast(err instanceof Error ? err.message : String(err), true);
-  } finally { isSaving = false; updateSyncDot(); }
+  }
 }
 
 async function selectCustom(src: string, title: string): Promise<void> {
   if (!state) return;
-  const t = { ...getEditingTheme() };
-  t.wallpapers = {
-    ...t.wallpapers,
-    home: { src, rendering: 'auto', opacity: t.wallpapers?.home?.opacity ?? 0.92 },
-    chat: { src, rendering: 'auto', opacity: t.wallpapers?.chat?.opacity ?? 0.22 },
-  };
+  const cur = getActiveTheme();
+  const homeOp = cur.wallpapers?.home?.opacity ?? 0.92;
+  const chatOp = cur.wallpapers?.chat?.opacity ?? 0.24;
   const uri = await fetchAssetNow(src);
-  if (uri) {
-    const tone = await analyzeImageTone(uri);
-    t.seeds = preserveSurfaceAlpha(synthesizePalette(tone.hue, tone.sat, tone.isBright), t.seeds);
+  const tone = uri ? await analyzeImageTone(uri) : { hue: 175, sat: 0.5, isBright: false };
+  const wp = {
+    home: { src, rendering: 'auto' as const, opacity: homeOp },
+    chat: { src, rendering: 'auto' as const, opacity: chatOp },
+  };
+  if (state.syncGlobal) {
+    const seeds = synthesizePalette(tone.hue, tone.sat, tone.isBright);
+    const syn = tone.isBright ? LIGHT_SYNTAX_BASE : DARK_SYNTAX_BASE;
+    setActiveThemeBoth({ ...cur, seeds, syntax: syn, wallpapers: wp });
+  } else {
+    state.darkTheme = { ...state.darkTheme, seeds: synthesizePalette(tone.hue, tone.sat, false), syntax: DARK_SYNTAX_BASE, wallpapers: wp };
+    state.lightTheme = { ...state.lightTheme, seeds: synthesizePalette(tone.hue, tone.sat, true), syntax: LIGHT_SYNTAX_BASE, wallpapers: wp };
   }
-  setEditingTheme(t);
-  syncActiveCards();
-  syncChrome();
-  syncPreview();
-  await persistThemes(`已应用「${title}」`, true);
+  syncActiveCards(); syncChrome(); syncPreview();
+  await persistThemes(`已应用「${title}」`, state.syncGlobal);
   void syncSidebarRasterIfNeeded(true);
 }
 
 async function removeCustom(src: string): Promise<void> {
   try {
-    const res = await callServer<StudioState>('app_delete_asset', { src });
+    state = { ...state!, ...(await callServer<StudioState>('app_delete_asset', { src })) };
     assetCache.delete(src);
-    state = { ...state!, ...res };
     toast('已删除');
     syncAll();
   } catch (err) { toast(err instanceof Error ? err.message : String(err), true); }
 }
 
+async function switchAppearance(target: 'light' | 'dark' | 'system'): Promise<void> {
+  if (!state) return;
+  if (autoSaveTimer) { window.clearTimeout(autoSaveTimer); autoSaveTimer = null; }
+  const cur = getActiveTheme();
+  const [h, sat] = rgbToHsl(...(parseHexRgb(cur.seeds.primary) || [45, 140, 140]));
+  const wp = cur.wallpapers;
+
+  if (target === 'system') {
+    state.syncGlobal = false;
+    state.darkTheme = { ...state.darkTheme, seeds: synthesizePalette(h, sat, false), syntax: DARK_SYNTAX_BASE, wallpapers: wp };
+    state.lightTheme = { ...state.lightTheme, seeds: synthesizePalette(h, sat, true), syntax: LIGHT_SYNTAX_BASE, wallpapers: wp };
+    syncChrome(); syncPreview();
+    if (!isStandalone) await persistThemes('已切换为「随系统深浅」', false);
+    else toast('已切换为「随系统深浅」');
+    return;
+  }
+
+  state.syncGlobal = true;
+  const isLight = target === 'light';
+  const src = cur.wallpapers?.home?.src || cur.wallpapers?.chat?.src;
+  const preset = state.presets.find((p) => p.src === src && p.mode === target);
+  const nextSeeds = preset ? { ...preset.seeds, sidebar: preset.seeds.background, sidebarStrong: preset.seeds.background } : synthesizePalette(h, sat, isLight);
+  const nextSyntax = preset ? { ...preset.syntax } : (isLight ? LIGHT_SYNTAX_BASE : DARK_SYNTAX_BASE);
+  setActiveThemeBoth({ ...cur, seeds: nextSeeds, syntax: nextSyntax });
+  syncChrome(); syncPreview();
+  if (!isStandalone) await persistThemes(isLight ? '已切换为浅色' : '已切换为深色', true);
+  else toast(isLight ? '已切换为浅色' : '已切换为深色');
+}
+
 function openSaveSchemeModal(): void {
   if (!state) return;
-  const homeSrc = getEditingTheme().wallpapers?.home?.src || '';
+  const homeSrc = getActiveTheme().wallpapers?.home?.src || '';
   const defTitle = state.library.find((a) => a.src === homeSrc)?.title || '我的方案';
   const dlg = document.createElement('dialog');
   dlg.className = 'mini-modal';
   dlg.innerHTML = `<h3>保存当前方案</h3>
-    <p style="margin:0 0 10px;font-size:12.5px;color:var(--ink-2);">保存当前壁纸、透明度、侧栏与配色，换图后随时一键还原。</p>
+    <p style="margin:0 0 12px;font-size:14px;color:var(--ink-2);">完整保存当前壁纸、融合度、柔和度与配色，换图后随时一键还原。</p>
     <input class="input" type="text" maxlength="32" value="${esc(defTitle)}" placeholder="方案名称…"/>
     <div class="modal-actions">
       <button type="button" class="btn" data-cancel>取消</button>
@@ -719,9 +715,7 @@ async function applySavedScheme(id: string): Promise<void> {
   try {
     const res = await action({ action: 'applyScheme', id });
     state = { ...state, ...res };
-    syncActiveCards();
-    syncChrome();
-    syncPreview();
+    syncActiveCards(); syncChrome(); syncPreview();
     if (activeTab === 'schemes') renderWorkspace();
     toast(`已还原「${res.appliedScheme || ''}」`);
     void syncSidebarRasterIfNeeded(true);
@@ -790,7 +784,7 @@ function syncFavVisual(targetId: string): void {
 
 function syncActiveCards(): void {
   if (!state) return;
-  const activeHomeSrc = getEditingTheme().wallpapers?.home?.src;
+  const activeHomeSrc = getActiveTheme().wallpapers?.home?.src;
   document.querySelectorAll<HTMLElement>('.photo-card[data-src], .photo-card[data-preset-src]').forEach((card) => {
     const cardSrc = card.dataset.src || card.dataset.presetSrc;
     card.classList.toggle('active', cardSrc === activeHomeSrc);
@@ -798,7 +792,7 @@ function syncActiveCards(): void {
 }
 
 // ============================================================================
-// Minimalist Renderers
+// Pure Minimal Renderers
 // ============================================================================
 function esc(s: string): string {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -809,7 +803,7 @@ function sw(checked: boolean, attrs: string): string {
 }
 
 function renderPreviewHtml(): string {
-  const t = getEditingTheme();
+  const t = getActiveTheme();
   const s = t.seeds;
   const wp = t.wallpapers || {};
   const homeSrc = wp.home?.src;
@@ -824,18 +818,16 @@ function renderPreviewHtml(): string {
   if (colSrc && !colUri) enqueueAsset(colSrc, true);
   if (homeUri) updateAmbientBackdrop(homeUri);
 
-  const sidebarBg = s.sidebar || s.background;
+  const unifiedBg = s.background;
   const cardBg = s.card || s.background;
-  const borderCol = s.border || 'rgba(148,163,184,0.14)';
-  const cardBorder = s.cardBorder || borderCol;
   const visualDark = isDarkColor(s.background);
 
   const paneContent =
     previewView === 'home'
       ? `<img class="stage-img stage-home-mask" data-asset-src="${esc(homeSrc || '')}" src="${esc(homeUri || '')}" style="opacity:${homeUri ? (wp.home?.opacity ?? 1) : 0};" alt=""/>
          <div class="stage-inner stage-home-inner">
-           <div class="stage-greet" style="background:${visualDark ? 'rgba(9,13,18,0.54)' : 'rgba(255,255,255,0.78)'};color:${esc(s.foreground)};">今天想构建什么？</div>
-           <div class="stage-input" style="background:${esc(cardBg)};border:1px solid ${esc(cardBorder)};color:${esc(s.foreground)};">
+           <div class="stage-greet" style="background:${visualDark ? 'rgba(9,13,18,0.48)' : 'rgba(255,255,255,0.78)'};color:${esc(s.foreground)};">今天想构建什么？</div>
+           <div class="stage-input" style="background:${esc(cardBg)};color:${esc(s.foreground)};">
              <span style="opacity:0.55;">随时提问...</span>
              <span class="stage-send" style="background:${esc(s.primary)};color:${esc(s.primaryForeground)};">${IC.arrowUp}</span>
            </div>
@@ -843,33 +835,32 @@ function renderPreviewHtml(): string {
       : `<img class="stage-img" data-asset-src="${esc(chatSrc || '')}" src="${esc(chatUri || '')}" style="opacity:${chatUri ? (wp.chat?.opacity ?? 1) : 0};" alt=""/>
          ${colSrc ? `<div class="stage-col-layer"><img data-asset-src="${esc(colSrc)}" src="${esc(colUri || '')}" style="opacity:${colUri ? (wp.chatColumn?.opacity ?? 0.92) : 0};" alt=""/></div>` : ''}
          <div class="stage-inner stage-chat-inner">
-           <div class="stage-bubble" style="background:${esc(cardBg)};border:1px solid ${esc(cardBorder)};color:${esc(s.foreground)};">侧栏、首页与对话浑然一体</div>
+           <div class="stage-bubble" style="background:${esc(cardBg)};color:${esc(s.foreground)};">画面自然融进整窗底色，柔和通透</div>
            <div class="stage-reply" style="color:${esc(s.foreground)};">实时预览 · <code style="color:${esc(s.codeForeground)};">${esc(state!.themeLabel)}</code></div>
          </div>`;
 
-  const homeOp = wp.home?.opacity ?? 0.92;
-  const chatOp = wp.chat?.opacity ?? 0.22;
+  const chatOp = wp.chat?.opacity ?? 0.24;
   const sideSrc = homeSrc || chatSrc;
   const sideUri = getCachedUri(sideSrc);
   if (sideSrc && !sideUri) enqueueAsset(sideSrc, true);
   const sbVeilOn = Boolean(state!.windows && state!.sidebarVeil && (state!.sidebarOpacity ?? 0) > 0);
-  const sbOpPct = state!.windows ? (state!.sidebarVeil ? (state!.sidebarOpacity ?? 24) : 0) : 100;
   const sbPreviewOp = sbVeilOn ? (state!.sidebarOpacity ?? 24) / 100 : 0;
-  const sbBlurPx = ((state!.sidebarBlur ?? 10) * 0.42).toFixed(1);
-  const unifiedPct = Math.max(8, Math.min(50, Math.round(chatOp * 100)));
+  const sbBlur = state!.sidebarBlur ?? 10;
+  const blendPct = Math.max(8, Math.min(55, Math.round(chatOp * 100)));
+  const softPct = Math.max(0, Math.min(100, Math.round((sbBlur / 24) * 100)));
   const curTitle = state!.library.find((a) => a.src === homeSrc)?.title || '当前壁纸';
 
   return `
-    <div class="stage" style="background:${esc(s.background)};">
-      <div class="stage-side" style="background:${esc(sidebarBg)};border-right-color:${esc(borderCol)};">
-        ${sideSrc ? `<img class="stage-side-img" data-asset-src="${esc(sideSrc)}" src="${esc(sideUri || '')}" style="opacity:${sideUri ? sbPreviewOp : 0};filter:blur(${sbBlurPx}px);" alt=""/>` : ''}
+    <div class="stage" style="background:${esc(unifiedBg)};">
+      <div class="stage-side" style="background:${esc(unifiedBg)};">
+        ${sideSrc ? `<img class="stage-side-img" data-asset-src="${esc(sideSrc)}" src="${esc(sideUri || '')}" style="opacity:${sideUri ? sbPreviewOp : 0};filter:blur(${(sbBlur * 0.42).toFixed(1)}px);" alt=""/>` : ''}
         <i style="background:${esc(s.primary)};"></i>
-        <em class="stage-side-pill" style="background:${esc(cardBg)};border-color:${esc(cardBorder)};"></em>
+        <em class="stage-side-pill" style="background:${esc(cardBg)};"></em>
         <span style="background:${esc(s.foreground)};"></span>
         <span style="background:${esc(s.foreground)};"></span>
         <span style="background:${esc(s.foreground)};"></span>
       </div>
-      <div class="stage-pane" style="background:${esc(s.background)};">
+      <div class="stage-pane" style="background:${esc(unifiedBg)};">
         <div class="stage-float-seg">
           <button type="button" data-act="pview" data-v="home" class="${previewView === 'home' ? 'on' : ''}">首页</button>
           <button type="button" data-act="pview" data-v="chat" class="${previewView === 'chat' ? 'on' : ''}">对话</button>
@@ -881,44 +872,30 @@ function renderPreviewHtml(): string {
     <div class="quick-op">
       <div class="quick-head">
         <strong class="current-title" title="${esc(curTitle)}">${esc(curTitle)}</strong>
-        <button type="button" class="save-scheme-mini" data-act="save-scheme">+ 保存方案</button>
+        <button type="button" class="save-scheme-btn" data-act="save-scheme">+ 保存方案</button>
       </div>
-
       <div class="qo-row">
-        <span class="qo-lbl">透明度</span>
-        <input class="range" type="range" min="8" max="50" step="1" value="${unifiedPct}" data-act="q-unified" ${!wp.home?.src ? 'disabled' : ''}/>
-        <span class="pct" data-op-readout="unified">${wp.home?.src ? `${unifiedPct}%` : '关'}</span>
+        <span class="qo-lbl">融合度</span>
+        <input class="range" type="range" min="8" max="55" step="1" value="${blendPct}" data-act="q-blend" ${!wp.home?.src ? 'disabled' : ''}/>
+        <span class="pct" data-readout="blend">${wp.home?.src ? `${blendPct}%` : '关'}</span>
       </div>
-
-      ${splitSlidersOpen ? `
-        <div class="qo-row">
-          <span class="qo-lbl">首页</span>
-          <input class="range" type="range" min="0.05" max="1" step="0.01" value="${homeOp}" data-act="q-op" data-s="home" ${!wp.home?.src ? 'disabled' : ''}/>
-          <span class="pct" data-op-readout="home">${wp.home?.src ? `${Math.round(homeOp * 100)}%` : '关'}</span>
+      <div class="qo-row">
+        <span class="qo-lbl">柔和度</span>
+        <input class="range" type="range" min="0" max="100" step="1" value="${softPct}" data-act="q-soft"/>
+        <span class="pct" data-readout="soft">${softPct}%</span>
+      </div>
+      <div class="qo-row">
+        <span class="qo-lbl">融合风格</span>
+        <div class="seg" style="flex:1;">
+          ${([['corner', '左上晕染'], ['top', '顶部垂幕'], ['full', '全窗轻纱']] as const).map(([k, n]) => `<button type="button" style="flex:1;height:30px;font-size:13.5px;" class="${(state!.blendStyle || 'corner') === k ? 'on' : ''}" data-act="blend-style" data-v="${k}">${n}</button>`).join('')}
         </div>
-        <div class="qo-row">
-          <span class="qo-lbl">对话</span>
-          <input class="range" type="range" min="0.05" max="1" step="0.01" value="${chatOp}" data-act="q-op" data-s="chat" ${!wp.chat?.src ? 'disabled' : ''}/>
-          <span class="pct" data-op-readout="chat">${wp.chat?.src ? `${Math.round(chatOp * 100)}%` : '关'}</span>
-        </div>
-        ${state!.windows ? `
-        <div class="qo-row">
-          <span class="qo-lbl">侧栏</span>
-          <input class="range" type="range" min="0" max="55" step="1" value="${sbOpPct}" data-act="q-sb" ${!sideSrc ? 'disabled' : ''}/>
-          <span class="pct" data-op-readout="sidebar">${sbOpPct > 0 ? `${sbOpPct}%` : '关'}</span>
-        </div>` : ''}
-      ` : ''}
-
-      <div class="quick-pills">
-        ${state!.windows ? `<button type="button" class="pill-toggle ${sbVeilOn ? 'on' : ''}" data-act="unify-all"><span class="pill-dot"></span>侧栏透显</button>` : ''}
-        <button type="button" class="pill-toggle" data-act="toggle-split">${splitSlidersOpen ? '收起 ▴' : '分开调 ▾'}</button>
       </div>
     </div>
   `;
 }
 
 function renderGalleryTiles(): string {
-  const activeHomeSrc = getEditingTheme().wallpapers?.home?.src;
+  const activeHomeSrc = getActiveTheme().wallpapers?.home?.src;
   const favSet = new Set(state!.favorites || []);
   const q = galleryQuery.trim().toLowerCase();
   const matches = (text: string) => !q || text.toLowerCase().includes(q);
@@ -947,6 +924,8 @@ function renderGalleryTiles(): string {
 
   for (const p of state!.presets) {
     if (galleryFilter === 'custom') continue;
+    // Show curated exquisite selection by default; searching searches all 80 presets!
+    if (!q && galleryFilter !== 'favorites' && !EXQUISITE_IDS.has(p.id) && p.src !== activeHomeSrc) continue;
     if (galleryFilter === 'favorites' && !favSet.has(p.id)) continue;
     if (galleryFilter === 'static' && p.animated) continue;
     if (galleryFilter === 'animated' && !p.animated) continue;
@@ -966,20 +945,20 @@ function renderGalleryTiles(): string {
   }
 
   if (!items.length) {
-    return `<div class="empty-note">${galleryFilter === 'custom' ? '还没有上传图片，点击右上角「+ 上传图片」或直接拖入/粘贴' : galleryFilter === 'favorites' ? '悬停任意壁纸点星标即可收藏' : '没有找到匹配的壁纸'}</div>`;
+    return `<div class="empty-note">${galleryFilter === 'custom' ? '还没有上传图片，点击右上角「+ 上传图片」或直接把图片拖进来' : galleryFilter === 'favorites' ? '悬停任意壁纸点星标即可收藏' : '没有找到匹配的壁纸'}</div>`;
   }
   return items.join('');
 }
 
 function renderGallery(): string {
   return `
-    <div class="gallery-toolbar" style="gap:10px;">
-      <div class="filter-bar" style="padding:0;mask-image:none;-webkit-mask-image:none;">
+    <div class="gallery-toolbar">
+      <div class="filter-bar">
         ${SIMPLE_FILTERS.map((f) => `<button type="button" class="chip ${galleryFilter === f.key ? 'on' : ''}" data-act="gfilter" data-v="${f.key}">${f.label}</button>`).join('')}
       </div>
-      <div class="search-row" style="max-width:240px;margin-left:auto;">
+      <div class="search-row">
         <span class="search-ic">${IC.search}</span>
-        <input id="gallerySearch" class="search-input" style="height:31px;" type="search" value="${esc(galleryQuery)}" placeholder="搜索壁纸…"/>
+        <input id="gallerySearch" class="search-input" type="search" value="${esc(galleryQuery)}" placeholder="搜索壁纸…"/>
         ${galleryQuery ? `<button type="button" class="search-clear" data-act="clear-search">${IC.x}</button>` : ''}
       </div>
     </div>
@@ -988,16 +967,10 @@ function renderGallery(): string {
 }
 
 function renderSchemes(): string {
-  const t = getEditingTheme();
-  const s = t.seeds;
+  const t = getActiveTheme();
   const colVeilOn = Boolean(t.wallpapers?.chatColumn?.src?.includes('wp-colveil-'));
   const sbVeilOn = Boolean(state!.windows && state!.sidebarVeil);
-  const sbBlur = state!.sidebarBlur ?? 10;
-  const cardAlphaPct = Math.round(splitHexAlpha(s.card || s.background).alpha * 100);
   const schemes = state!.savedSchemes || [];
-  const orbs: Array<{ k: keyof AntigravityTheme['seeds']; n: string }> = [
-    { k: 'background', n: '背景' }, { k: 'foreground', n: '文字' }, { k: 'primary', n: '主色' }, { k: 'card', n: '卡片' },
-  ];
 
   const schemesHtml = schemes.length
     ? `<div class="scheme-grid">${schemes.map((sc) => {
@@ -1012,72 +985,31 @@ function renderSchemes(): string {
           </div>
         </div>`;
       }).join('')}</div>`
-    : `<div class="scheme-empty">调好喜欢的壁纸和透明度后，点「+ 保存方案」，下次换别的壁纸也能一键还原。</div>`;
+    : `<div class="scheme-empty">调好喜欢的壁纸与融合度后，点「+ 保存方案」，换图也能随时一键还原。</div>`;
 
   return `
     <div class="group">
       <div class="group-head">
         <div><span class="group-head-title">已存方案</span><span class="group-head-sub">${schemes.length} 套</span></div>
-        <button type="button" class="btn btn-cta" style="height:29px;padding:0 12px;font-size:12.5px;" data-act="save-scheme">+ 保存当前方案</button>
+        <button type="button" class="save-scheme-btn" data-act="save-scheme">+ 保存当前方案</button>
       </div>
       ${schemesHtml}
     </div>
 
     <div class="group">
-      <div class="row"><span class="row-label">阅读护眼纱（文字更清晰）</span>${sw(colVeilOn, 'data-act="col-veil-sw"')}</div>
-      ${state!.windows ? `
-      <div class="row-stack">
-        <div class="row-top"><span class="row-label">侧栏毛玻璃柔焦</span><span class="pct" data-sb-readout="blur">${sbBlur}px</span></div>
-        <div class="slider-row"><input class="range" type="range" min="0" max="24" step="1" value="${sbBlur}" data-act="sb-blur" ${!sbVeilOn ? 'disabled' : ''}/></div>
-      </div>` : ''}
+      ${state!.windows ? `<div class="row"><span class="row-label">侧栏自然融色透显</span>${sw(sbVeilOn, 'data-act="sb-on"')}</div>` : ''}
+      <div class="row"><span class="row-label">阅读栏柔光护眼纱</span>${sw(colVeilOn, 'data-act="col-veil-sw"')}</div>
     </div>
-
-    <details class="fold">
-      <summary><span>配色微调与重置</span><span class="fold-sub">卡片通透 · 主题色</span>${FOLD_CHEV}</summary>
-      <div class="row-stack">
-        <div class="row-top"><span class="row-label">输入框不透明度</span><span class="pct" data-surface-readout="card">${cardAlphaPct}%</span></div>
-        <div class="slider-row"><input class="range" type="range" min="45" max="100" step="1" value="${cardAlphaPct}" data-act="card-alpha"/></div>
-      </div>
-      <div class="row-stack">
-        <div class="row-top">
-          <span class="row-label">主题色</span>
-          <button type="button" class="btn-link" data-act="auto-color">自动取色</button>
-        </div>
-        <div class="orbs">
-          ${orbs.map((o) => {
-            const hex = (s[o.k] || '#000000').slice(0, 7);
-            return `<div class="orb-item"><span class="orb" style="background:${esc(hex)};"><input type="color" value="${esc(hex)}" data-act="seed" data-k="${o.k}"/></span><span class="orb-label">${o.n}</span></div>`;
-          }).join('')}
-        </div>
-      </div>
-      <div class="row"><span class="row-label">恢复默认设置</span><button type="button" class="btn-link" data-act="reset">重置</button></div>
-    </details>
   `;
 }
 
 // ============================================================================
 // Persistent Shell
 // ============================================================================
-function paletteMode(): ThemeMode {
-  return lum(getEditingTheme().seeds.background) > 0.4 ? 'light' : 'dark';
-}
-
-async function switchPalette(mode: ThemeMode) {
-  if (!state || mode === paletteMode()) return;
-  if (isSaving && !autoSaveTimer) return;
-  if (autoSaveTimer) { window.clearTimeout(autoSaveTimer); autoSaveTimer = null; }
-  const theme = getEditingTheme();
-  const src = theme.wallpapers?.home?.src || theme.wallpapers?.chat?.src;
-  const preset = state.presets.find((p) => p.src === src && p.mode === mode);
-  const [h, sat] = rgbToHsl(...(parseHexRgb(theme.seeds.primary) || [45, 140, 160]));
-  const next = preset || {
-    seeds: synthesizePalette(h, sat, mode === 'light'),
-    syntax: mode === 'light' ? LIGHT_SYNTAX_BASE : DARK_SYNTAX_BASE,
-  };
-  setEditingTheme({ ...theme, seeds: preserveSurfaceAlpha({ ...next.seeds }, theme.seeds), syntax: { ...next.syntax } });
-  syncChrome(); syncPreview();
-  if (activeTab === 'schemes') renderWorkspace();
-  if (!isStandalone) await persistThemes(mode === 'light' ? '已切换为浅色' : '已切换为深色', true);
+function currentAppearanceKey(): 'light' | 'dark' | 'system' {
+  if (!state) return 'dark';
+  if (!state.syncGlobal) return 'system';
+  return lum(state.darkTheme.seeds.background) > 0.4 ? 'light' : 'dark';
 }
 
 function mountShell(): void {
@@ -1088,8 +1020,6 @@ function mountShell(): void {
     <div class="ambient-bg" aria-hidden="true">
       <img class="ambient-layer" alt=""/>
       <img class="ambient-layer" alt=""/>
-      <div class="ambient-orb ambient-orb-a"></div>
-      <div class="ambient-orb ambient-orb-b"></div>
       <div class="ambient-veil"></div>
     </div>
     <header class="topbar">
@@ -1099,16 +1029,17 @@ function mountShell(): void {
         <span class="sync-dot" title="已同步"></span>
       </div>
       <nav class="seg pages" aria-label="导航">
-        <button type="button" data-nav="gallery">壁纸</button>
+        <button type="button" data-nav="gallery">画廊</button>
         <button type="button" data-nav="schemes">已存方案</button>
       </nav>
       <div class="top-actions">
-        <button type="button" class="save-scheme-mini" style="height:30px;padding:0 11px;font-size:12.5px;" data-top="upload">${IC.plus}上传图片</button>
+        <button type="button" class="upload-cta" data-top="upload">${IC.plus}上传图片</button>
         <input id="globalFileInput" type="file" multiple accept=".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml" class="hidden"/>
-        <button type="button" class="icon-btn" data-top="undo" title="撤销">${IC.undo}</button>
-        <div class="seg appearance" role="group">
+        <button type="button" class="icon-btn" data-top="check" title="检查更新 · v${esc(STUDIO_VERSION)}">↻</button>
+        <div class="seg appearance" role="group" aria-label="外观模式">
           <button type="button" data-pal="light">浅色</button>
           <button type="button" data-pal="dark">深色</button>
+          <button type="button" data-pal="system">随系统</button>
         </div>
       </div>
     </header>
@@ -1122,15 +1053,14 @@ function mountShell(): void {
     btn.onclick = () => { activeTab = btn.dataset.nav as TabKey; syncChrome(); renderWorkspace(); };
   });
   root.querySelectorAll<HTMLButtonElement>('[data-pal]').forEach((btn) => {
-    btn.onclick = () => void switchPalette(btn.dataset.pal as ThemeMode);
+    btn.onclick = () => void switchAppearance(btn.dataset.pal as 'light' | 'dark' | 'system');
   });
-  root.querySelector<HTMLButtonElement>('[data-top="undo"]')!.onclick = () => void triggerUndo();
+  root.querySelector<HTMLButtonElement>('[data-top="check"]')!.onclick = () => void checkVersion(true);
 
   const fileInp = document.getElementById('globalFileInput') as HTMLInputElement;
   root.querySelector<HTMLButtonElement>('[data-top="upload"]')!.onclick = () => fileInp.click();
   fileInp.onchange = () => { if (fileInp.files?.length) void handleSelectedFiles(fileInp.files); fileInp.value = ''; };
 
-  // Global drag-and-drop & Ctrl+V paste anywhere in the window!
   window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', (e) => {
     e.preventDefault();
@@ -1148,27 +1078,21 @@ function mountShell(): void {
   });
 }
 
-async function triggerUndo(): Promise<void> {
-  if (!state || isStandalone) return;
-  try {
-    state = { ...state, ...(await action({ action: 'undo' })) };
-    syncActiveCards(); syncChrome(); syncPreview();
-    if (activeTab === 'schemes') renderWorkspace();
-    toast('已撤销');
-    void syncSidebarRasterIfNeeded(true);
-  } catch (e) { toast(String(e), true); }
-}
-
 function syncChrome(): void {
   if (!state || !shellMounted) return;
-  const tone = paletteMode();
-  const theme = getEditingTheme();
-  document.documentElement.dataset.theme = tone;
-  document.documentElement.style.setProperty('--aura', theme.seeds.primary || '#68d8c0');
+  const theme = getActiveTheme();
+  const visualLight = lum(theme.seeds.background) > 0.4;
+  document.documentElement.dataset.theme = visualLight ? 'light' : 'dark';
+  document.documentElement.dataset.blend = state.blendStyle || 'corner';
+  // QQ-Music unified background wash derived directly from the active theme's real background & primary!
+  document.documentElement.style.setProperty('--bg', theme.seeds.background);
+  document.documentElement.style.setProperty('--bg-wash', theme.seeds.card?.slice(0, 7) || theme.seeds.background);
+  document.documentElement.style.setProperty('--aura', theme.seeds.primary || '#2c7a72');
+  document.documentElement.style.setProperty('--accent', theme.seeds.primary || (visualLight ? '#146b5e' : '#9ef0dc'));
+
+  const modeKey = currentAppearanceKey();
   document.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((b) => b.classList.toggle('on', b.dataset.nav === activeTab));
-  document.querySelectorAll<HTMLButtonElement>('[data-pal]').forEach((b) => b.classList.toggle('on', b.dataset.pal === tone));
-  const undoBtn = document.querySelector<HTMLButtonElement>('[data-top="undo"]');
-  if (undoBtn) undoBtn.disabled = !state.canUndo;
+  document.querySelectorAll<HTMLButtonElement>('[data-pal]').forEach((b) => b.classList.toggle('on', b.dataset.pal === modeKey));
   updateSyncDot();
 }
 
@@ -1176,7 +1100,6 @@ function syncPreview(): void {
   const pCol = document.querySelector<HTMLElement>('.preview-col');
   if (!pCol || !state) return;
   pCol.innerHTML = renderPreviewHtml();
-  bindMotion(pCol);
   bindPreviewEvents(pCol);
 }
 
@@ -1221,84 +1144,55 @@ function bindPreviewEvents(pCol: HTMLElement): void {
     const act = el.dataset.act;
     if (act === 'pview') el.onclick = () => { previewView = (el.dataset.v as PreviewView) || 'home'; syncPreview(); };
     else if (act === 'save-scheme') el.onclick = () => openSaveSchemeModal();
-    else if (act === 'toggle-split') el.onclick = () => { splitSlidersOpen = !splitSlidersOpen; syncPreview(); };
-    else if (act === 'unify-all') el.onclick = async () => {
-      if (!state) return;
-      const t = { ...getEditingTheme(), wallpapers: { ...getEditingTheme().wallpapers } };
-      const mainSrc = t.wallpapers.home?.src || t.wallpapers.chat?.src;
-      if (mainSrc) {
-        const chatVal = t.wallpapers.chat?.opacity ?? 0.22;
-        t.wallpapers.home = { src: mainSrc, rendering: 'auto', opacity: Math.max(0.88, t.wallpapers.home?.opacity ?? 0.94) };
-        t.wallpapers.chat = { src: mainSrc, rendering: 'auto', opacity: chatVal };
-      }
-      t.seeds = { ...t.seeds, sidebar: t.seeds.background, sidebarStrong: t.seeds.background, border: '#94a3b80a' };
-      setEditingTheme(t);
-      if (state.windows) {
-        const nextOn = !state.sidebarVeil;
-        const op = Math.max(18, Math.min(34, Math.round((t.wallpapers.chat?.opacity ?? 0.22) * 100)));
-        state.sidebarVeil = nextOn;
-        state.sidebarOpacity = nextOn ? op : 0;
-        scheduleSidebarSync({ enabled: nextOn, opacity: nextOn ? op : 0, blur: state.sidebarBlur ?? 10, mode: 'always' });
-      }
-      syncPreview();
-      if (activeTab === 'schemes') renderWorkspace();
-      await persistThemes(state.sidebarVeil ? '已开启侧栏透显' : '已关闭侧栏透显', true);
-    };
-    else if (act === 'q-unified') (el as HTMLInputElement).oninput = () => {
+    else if (act === 'q-blend') (el as HTMLInputElement).oninput = () => {
       const pct = Number((el as HTMLInputElement).value);
       const chatVal = Math.round(pct) / 100;
-      const homeVal = Math.min(1, Math.round((0.74 + chatVal * 0.52) * 100) / 100);
-      const t = { ...getEditingTheme(), wallpapers: { ...getEditingTheme().wallpapers } };
+      const homeVal = Math.min(1, Math.round((0.76 + chatVal * 0.48) * 100) / 100);
+      const t = { ...getActiveTheme(), wallpapers: { ...getActiveTheme().wallpapers } };
       const mainSrc = t.wallpapers.home?.src || t.wallpapers.chat?.src;
       if (!mainSrc) return;
       t.wallpapers.home = { src: mainSrc, rendering: 'auto', opacity: homeVal };
       t.wallpapers.chat = { src: mainSrc, rendering: 'auto', opacity: chatVal };
       t.seeds = { ...t.seeds, sidebar: t.seeds.background, sidebarStrong: t.seeds.background };
-      setEditingTheme(t);
-      const ur = pCol.querySelector('[data-op-readout="unified"]'); if (ur) ur.textContent = `${pct}%`;
-      const hSl = pCol.querySelector<HTMLInputElement>('input[data-act="q-op"][data-s="home"]');
-      if (hSl) { hSl.value = String(homeVal); const hr = pCol.querySelector('[data-op-readout="home"]'); if (hr) hr.textContent = `${Math.round(homeVal * 100)}%`; }
-      const cSl = pCol.querySelector<HTMLInputElement>('input[data-act="q-op"][data-s="chat"]');
-      if (cSl) { cSl.value = String(chatVal); const cr = pCol.querySelector('[data-op-readout="chat"]'); if (cr) cr.textContent = `${pct}%`; }
+      setActiveThemeBoth(t);
+      const rd = pCol.querySelector('[data-readout="blend"]'); if (rd) rd.textContent = `${pct}%`;
       const img = pCol.querySelector<HTMLImageElement>('.stage-pane > .stage-img');
       if (img) img.style.opacity = String(previewView === 'home' ? homeVal : chatVal);
       if (state!.windows) {
-        state!.sidebarVeil = true; state!.sidebarOpacity = pct;
-        const sbSl = pCol.querySelector<HTMLInputElement>('input[data-act="q-sb"]');
-        if (sbSl) { sbSl.value = String(pct); const sbr = pCol.querySelector('[data-op-readout="sidebar"]'); if (sbr) sbr.textContent = `${pct}%`; }
+        state!.sidebarVeil = true;
+        state!.sidebarOpacity = Math.min(48, Math.round(pct * 0.92));
         const sideImg = pCol.querySelector<HTMLImageElement>('.stage-side-img');
-        if (sideImg) sideImg.style.opacity = String(pct / 100);
-        scheduleSidebarSync({ enabled: true, opacity: pct, blur: state!.sidebarBlur ?? 10, mode: 'always' });
+        if (sideImg) sideImg.style.opacity = String(state!.sidebarOpacity / 100);
+        scheduleSidebarSync({ enabled: true, opacity: state!.sidebarOpacity, blur: state!.sidebarBlur ?? 10, mode: 'always' });
       }
       scheduleAutoSave();
     };
-    else if (act === 'q-op') (el as HTMLInputElement).oninput = () => {
-      const s = el.dataset.s as 'home' | 'chat';
-      const t = { ...getEditingTheme(), wallpapers: { ...getEditingTheme().wallpapers } };
-      if (!t.wallpapers[s]) return;
-      const val = Number((el as HTMLInputElement).value);
-      t.wallpapers[s] = { ...t.wallpapers[s]!, opacity: val };
-      setEditingTheme(t);
-      const readout = pCol.querySelector(`[data-op-readout="${s}"]`);
-      if (readout) readout.textContent = `${Math.round(val * 100)}%`;
-      if (previewView !== s) { previewView = s; syncPreview(); }
-      else { const img = pCol.querySelector<HTMLImageElement>('.stage-pane > .stage-img'); if (img) img.style.opacity = String(val); }
-      scheduleAutoSave();
+    else if (act === 'q-soft') (el as HTMLInputElement).oninput = () => {
+      const pct = Number((el as HTMLInputElement).value);
+      const blurVal = Math.round((pct / 100) * 24);
+      state!.sidebarBlur = blurVal;
+      const rd = pCol.querySelector('[data-readout="soft"]'); if (rd) rd.textContent = `${pct}%`;
+      const sideImg = pCol.querySelector<HTMLImageElement>('.stage-side-img');
+      if (sideImg) sideImg.style.filter = `blur(${(blurVal * 0.42).toFixed(1)}px)`;
+      if (state!.windows) {
+        scheduleSidebarSync({ enabled: !!state!.sidebarVeil, opacity: state!.sidebarOpacity ?? 24, blur: blurVal, mode: 'always', blendStyle: state!.blendStyle || 'corner' });
+      }
     };
-    else if (act === 'q-sb') (el as HTMLInputElement).oninput = () => {
-      const val = Number((el as HTMLInputElement).value);
-      if (!state!.windows) return;
-      state!.sidebarVeil = val > 0; state!.sidebarOpacity = val;
-      const qr = pCol.querySelector('[data-op-readout="sidebar"]'); if (qr) qr.textContent = val > 0 ? `${val}%` : '关';
-      const sideImg = pCol.querySelector<HTMLImageElement>('.stage-side-img'); if (sideImg) sideImg.style.opacity = String(val / 100);
-      scheduleSidebarSync({ enabled: val > 0, opacity: val, blur: state!.sidebarBlur ?? 10, mode: 'always' });
+    else if (act === 'blend-style') el.onclick = () => {
+      const next = (el.dataset.v === 'top' || el.dataset.v === 'full' ? el.dataset.v : 'corner') as 'corner' | 'top' | 'full';
+      state!.blendStyle = next;
+      syncChrome();
+      syncPreview();
+      if (state!.windows) {
+        scheduleSidebarSync({ enabled: !!state!.sidebarVeil, opacity: state!.sidebarOpacity ?? 24, blur: state!.sidebarBlur ?? 10, mode: 'always', blendStyle: next });
+      }
+      toast(next === 'corner' ? '已切换为「左上晕染」融合' : next === 'top' ? '已切换为「顶部垂幕」融合' : '已切换为「全窗轻纱」融合');
     };
   });
 }
 
 function bindWorkspace(ws: HTMLElement): void {
   if (!state) return;
-  bindMotion(ws);
   ws.querySelectorAll<HTMLElement>('[data-act]').forEach((el) => {
     const act = el.dataset.act;
     if (act === 'gfilter') el.onclick = () => { galleryFilter = (el.dataset.v as SimpleFilter) || 'all'; renderWorkspace(); };
@@ -1317,44 +1211,21 @@ function bindWorkspace(ws: HTMLElement): void {
     else if (act === 'save-scheme') el.onclick = () => openSaveSchemeModal();
     else if (act === 'apply-scheme') el.onclick = (e) => { if ((e.target as HTMLElement).closest('[data-act="del-scheme"]')) return; void applySavedScheme(el.dataset.id || ''); };
     else if (act === 'del-scheme') el.onclick = (e) => { e.stopPropagation(); void deleteSavedScheme(el.dataset.id || ''); };
-    else if (act === 'col-veil-sw') (el as HTMLInputElement).onchange = () => void toggleReadingVeil();
-    else if (act === 'sb-blur') (el as HTMLInputElement).oninput = () => {
-      const val = Number((el as HTMLInputElement).value); state!.sidebarBlur = val;
-      const r = ws.querySelector('[data-sb-readout="blur"]'); if (r) r.textContent = `${val}px`;
-      const sideImg = document.querySelector<HTMLImageElement>('.stage-side-img'); if (sideImg) sideImg.style.filter = `blur(${(val * 0.42).toFixed(1)}px)`;
-      scheduleSidebarSync({ enabled: !!state!.sidebarVeil, opacity: state!.sidebarOpacity ?? 24, blur: val, mode: 'always' });
+    else if (act === 'sb-on') (el as HTMLInputElement).onchange = () => {
+      const on = (el as HTMLInputElement).checked;
+      state!.sidebarVeil = on;
+      if (on && !(state!.sidebarOpacity && state!.sidebarOpacity > 0)) state!.sidebarOpacity = 24;
+      syncPreview();
+      scheduleSidebarSync({ enabled: on, opacity: on ? (state!.sidebarOpacity || 24) : 0, blur: state!.sidebarBlur ?? 10, mode: 'always' });
     };
-    else if (act === 'card-alpha') (el as HTMLInputElement).oninput = () => {
-      const val = Number((el as HTMLInputElement).value); const t = { ...getEditingTheme() };
-      t.seeds = applyCardSurfaceAlpha(t.seeds, val / 100); setEditingTheme(t);
-      const r = ws.querySelector('[data-surface-readout="card"]'); if (r) r.textContent = `${val}%`;
-      scheduleAutoSave();
-    };
-    else if (act === 'seed') (el as HTMLInputElement).oninput = () => {
-      const k = el.dataset.k as keyof AntigravityTheme['seeds'];
-      const val = (el as HTMLInputElement).value;
-      const prevSeeds = getEditingTheme().seeds;
-      const nextSeeds = { ...prevSeeds };
-      if (k === 'background') { nextSeeds.background = val; nextSeeds.sidebar = val; nextSeeds.sidebarStrong = val; }
-      else if (k === 'card') { const m = withHexAlpha(val, splitHexAlpha(prevSeeds.card).alpha); nextSeeds.card = m; nextSeeds.cardStrong = m; }
-      else nextSeeds[k] = val;
-      if (k === 'primary') nextSeeds.primaryForeground = bestInk(val);
-      (el.parentElement as HTMLElement).style.background = val;
-      setEditingTheme({ ...getEditingTheme(), seeds: nextSeeds });
-      syncChrome(); syncPreview(); scheduleAutoSave();
-    };
-    else if (act === 'auto-color') el.onclick = async () => {
-      const src = getEditingTheme().wallpapers?.home?.src || getEditingTheme().wallpapers?.chat?.src;
-      if (!src) return;
-      const uri = await fetchAssetNow(src); if (!uri) return;
-      const tone = await analyzeImageTone(uri);
-      const cur = getEditingTheme();
-      setEditingTheme({ ...cur, seeds: preserveSurfaceAlpha(synthesizePalette(tone.hue, tone.sat, tone.isBright), cur.seeds) });
-      syncChrome(); syncPreview(); renderWorkspace(); scheduleAutoSave('已自动取色');
-    };
-    else if (act === 'reset') el.onclick = async () => {
-      try { state = { ...state!, ...(await callServer<StudioState>('app_reset_defaults', {})) }; toast('已恢复默认'); syncAll(); void syncSidebarRasterIfNeeded(true); }
-      catch (err) { toast(err instanceof Error ? err.message : String(err), true); }
+    else if (act === 'col-veil-sw') (el as HTMLInputElement).onchange = async () => {
+      const on = (el as HTMLInputElement).checked;
+      if (isStandalone) return;
+      try {
+        state = { ...state!, ...(await action({ action: 'toggleColVeil', enabled: on })) };
+        syncPreview();
+        toast(on ? '已开启阅读栏柔光护眼纱' : '已关闭阅读栏柔光护眼纱');
+      } catch (e) { toast(String(e), true); }
     };
   });
 
@@ -1383,14 +1254,15 @@ function applyState(payload: Record<string, unknown>): void {
   if (!payload || !payload.darkTheme || !payload.lightTheme) return;
   state = {
     windows: !!payload.windows,
+    autoCheck: payload.autoCheck !== false,
     sidebarVeil: !!payload.sidebarVeil,
     sidebarOpacity: payload.sidebarOpacity !== undefined ? Number(payload.sidebarOpacity) : 24,
     sidebarWidth: payload.sidebarWidth !== undefined ? Number(payload.sidebarWidth) : 260,
     sidebarBlur: payload.sidebarBlur !== undefined ? Number(payload.sidebarBlur) : 10,
     sidebarMode: payload.sidebarMode === 'home' ? 'home' : 'always',
+    blendStyle: payload.blendStyle === 'top' || payload.blendStyle === 'full' ? payload.blendStyle : 'corner',
     favorites: Array.isArray(payload.favorites) ? payload.favorites.map(String) : [],
     savedSchemes: Array.isArray(payload.savedSchemes) ? (payload.savedSchemes as SavedScheme[]) : [],
-    canUndo: !!payload.canUndo,
     pluginDirName: String(payload.pluginDirName || 'wallpaper-studio'),
     themeLabel: String(payload.themeLabel || DEFAULT_THEME_LABEL),
     syncGlobal: payload.syncGlobal !== undefined ? Boolean(payload.syncGlobal) : true,
@@ -1405,7 +1277,6 @@ function applyState(payload: Record<string, unknown>): void {
   if (state.windows && state.sidebarVeil) void syncSidebarRasterIfNeeded();
   if (payload.initialTab === 'customize') activeTab = 'schemes';
   else if (payload.initialTab === 'gallery') activeTab = 'gallery';
-  if (payload.initialMode === 'dark' || payload.initialMode === 'light') activeMode = payload.initialMode;
   syncAll();
 }
 
@@ -1413,8 +1284,8 @@ async function boot(): Promise<void> {
   if (isStandalone) {
     const hero = CURATED_PRESETS.find((p) => p.id === 'preset-starry-coast') || CURATED_PRESETS[0];
     state = {
-      windows: true, sidebarVeil: true, sidebarOpacity: 24, sidebarWidth: 260, sidebarBlur: 10, sidebarMode: 'always',
-      favorites: ['preset-starry-coast'], savedSchemes: [], canUndo: false,
+      windows: true, autoCheck: true, sidebarVeil: true, sidebarOpacity: 24, sidebarWidth: 260, sidebarBlur: 10, sidebarMode: 'always',
+      favorites: ['preset-starry-coast'], savedSchemes: [],
       pluginDirName: 'wallpaper-studio', themeLabel: DEFAULT_THEME_LABEL, syncGlobal: true, darkEnabled: true, lightEnabled: true,
       darkTheme: buildThemeFromPreset(hero, DEFAULT_THEME_LABEL, 'dark'),
       lightTheme: buildThemeFromPreset(hero, DEFAULT_THEME_LABEL, 'light'),
@@ -1431,21 +1302,27 @@ async function boot(): Promise<void> {
       const a = args as Record<string, unknown>;
       if (a.initialTab === 'customize') activeTab = 'schemes';
       else if (a.initialTab === 'gallery') activeTab = 'gallery';
-      if (a.mode === 'dark' || a.mode === 'light') activeMode = a.mode;
     }
   };
   mcpApp.ontoolresult = (res) => {
     if (res?.structuredContent && typeof res.structuredContent === 'object') applyState(res.structuredContent as Record<string, unknown>);
   };
   mcpApp.onhostcontextchanged = (ctx) => {
-    if (ctx.theme) { applyDocumentTheme(state ? paletteMode() : ctx.theme); activeMode = ctx.theme === 'light' ? 'light' : 'dark'; }
+    if (ctx.theme) {
+      hostThemeMode = ctx.theme === 'light' ? 'light' : 'dark';
+      applyDocumentTheme(state ? (lum(getActiveTheme().seeds.background) > 0.4 ? 'light' : 'dark') : hostThemeMode);
+      if (state && !state.syncGlobal) { syncChrome(); syncPreview(); }
+    }
     if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
   };
 
   await mcpApp.connect();
   connected = true;
   const ctx = mcpApp.getHostContext();
-  if (ctx?.theme) { applyDocumentTheme(state ? paletteMode() : ctx.theme); activeMode = ctx.theme === 'light' ? 'light' : 'dark'; }
+  if (ctx?.theme) {
+    hostThemeMode = ctx.theme === 'light' ? 'light' : 'dark';
+    applyDocumentTheme(hostThemeMode);
+  }
   if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
 
   window.setTimeout(async () => {

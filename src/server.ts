@@ -1189,6 +1189,7 @@ interface StoredPrefs {
   sidebarWidth?: number;
   sidebarBlur?: number;
   sidebarMode?: 'always' | 'home';
+  blendStyle?: 'corner' | 'top' | 'full';
   bingDaily?: boolean;
   bingLastDate?: string;
   localFolder?: string;
@@ -1423,6 +1424,7 @@ function syncSidebarOverlay(meta?: StudioMeta): void {
   const width = typeof p.sidebarWidth === 'number' ? Math.max(160, Math.min(440, Math.round(p.sidebarWidth))) : 260;
   const blur = typeof p.sidebarBlur === 'number' ? Math.max(0, Math.min(28, Math.round(p.sidebarBlur))) : 12;
   const mode: 'always' | 'home' = p.sidebarMode === 'home' ? 'home' : 'always';
+  const blendStyle: 'corner' | 'top' | 'full' = p.blendStyle === 'top' || p.blendStyle === 'full' ? p.blendStyle : 'corner';
   const src = getActiveWallpaperSrc(meta);
   const resolved = src ? resolveContainedAssetPath(src) : null;
   const imagePath = resolved && fs.existsSync(resolved.absPath) ? resolved.absPath : '';
@@ -1434,6 +1436,7 @@ function syncSidebarOverlay(meta?: StudioMeta): void {
     width,
     blur,
     mode,
+    blendStyle,
     imagePath,
     fallbackPath,
     revision: ++sidebarRev,
@@ -1464,6 +1467,7 @@ function preferences(){
    sidebarWidth,
    sidebarBlur,
    sidebarMode,
+   blendStyle: (p.blendStyle === 'top' || p.blendStyle === 'full' ? p.blendStyle : 'corner') as 'corner' | 'top' | 'full',
    bingDaily: Boolean(p.bingDaily),
    localFolder: typeof p.localFolder === 'string' ? p.localFolder : '',
    shuffle: getShuffleConfig(p),
@@ -1498,6 +1502,7 @@ server.registerTool('app_studio_action',{
    width:z.number().int().min(160).max(440).optional(),
    blur:z.number().int().min(0).max(28).optional(),
    mode:z.enum(['always','home']).optional(),
+   blendStyle:z.enum(['corner','top','full']).optional(),
    src:z.string().max(200).optional(),
    url:z.string().max(2048).optional(),
    folderPath:z.string().max(500).optional(),
@@ -1512,7 +1517,7 @@ server.registerTool('app_studio_action',{
    snapshot:z.string().max(120000).optional(),
  },
  _meta:{ui:{visibility:['app']}}
-},async ({action,id,topic,enabled,force,alpha,reading,order,opacity,width,blur,mode,src,url,folderPath,title,base64,intervalMinutes,pool,dayPresetId,nightPresetId,dayStartHour,nightStartHour,snapshot})=>{
+},async ({action,id,topic,enabled,force,alpha,reading,order,opacity,width,blur,mode,blendStyle,src,url,folderPath,title,base64,intervalMinutes,pool,dayPresetId,nightPresetId,dayStartHour,nightStartHour,snapshot})=>{
  try{
   let result:Record<string,unknown>={};
   if(action==='sort'){
@@ -1807,6 +1812,7 @@ server.registerTool('app_studio_action',{
       ...(width!==undefined?{sidebarWidth:Math.max(160,Math.min(440,Math.round(width)))}:{}),
       ...(blur!==undefined?{sidebarBlur:Math.max(0,Math.min(28,Math.round(blur)))}:{}),
       ...(mode!==undefined?{sidebarMode:mode}:{}),
+      ...(blendStyle!==undefined?{blendStyle}:{}),
     };
     if(opacity!==undefined && opacity===0)next.sidebarVeil=false;
     writeJsonAtomic(prefsFile,next);

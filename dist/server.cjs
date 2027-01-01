@@ -7340,6 +7340,10 @@ var import_node_child_process = require("node:child_process");
 // src/sidebar.ps1
 var sidebar_default = `param([int]$OwnerPid,[string]$StateFile,[string]$LiveReadyFile)
 $ErrorActionPreference='Stop'
+# Ignore a second helper for this plugin service during a live update.
+$created = $false
+$guard = [Threading.Mutex]::new($true, "Local\\LuminaSidebar-$OwnerPid", [ref]$created)
+if (!$created) { $guard.Dispose(); return }
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 Add-Type @"
 using System;
@@ -7409,15 +7413,6 @@ $clip = [Windows.Controls.Border]::new()
 $clip.ClipToBounds = $true
 $clip.CornerRadius = [Windows.CornerRadius]::new(8, 0, 0, 8)
 
-$mask = [Windows.Media.LinearGradientBrush]::new()
-$mask.StartPoint = [Windows.Point]::new(0, 0)
-$mask.EndPoint = [Windows.Point]::new(1, 0)
-$mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(255, 255, 255, 255), 0.0))
-$mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(238, 255, 255, 255), 0.64))
-$mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(96, 255, 255, 255), 0.86))
-$mask.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(0, 255, 255, 255), 1.0))
-$clip.OpacityMask = $mask
-
 $canvas = [Windows.Controls.Canvas]::new()
 $canvas.ClipToBounds = $true
 
@@ -7466,6 +7461,23 @@ function Load-BitmapSafe([string]$path) {
   }
 }
 
+# Read only the host's persisted panel width. Keep the last good value during writes.
+$script:layoutWidth = 0
+$script:layoutTime = 0
+$layoutPath = Join-Path $env:APPDATA 'Antigravity\\app_storage.json'
+function Read-LayoutWidth {
+  try {
+    $stamp = [IO.File]::GetLastWriteTimeUtc($layoutPath).Ticks
+    if ($stamp -eq $script:layoutTime) { return }
+    $raw = [IO.File]::ReadAllText($layoutPath)
+    if ($raw -match '(?m)^\\s*"sidebarWidth"\\s*:\\s*"?(\\d+(?:\\.\\d+)?)"?' ) {
+      $v = [double]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture)
+      if ($v -ge 140 -and $v -le 1000) { $script:layoutWidth = $v }
+    }
+    $script:layoutTime = $stamp
+  } catch {}
+}
+Read-LayoutWidth
 $script:lastTick = [DateTime]::MinValue
 $script:lastImageKey = ''
 $script:enabled = $false
@@ -7473,7 +7485,48 @@ $script:opacity = 0.24
 $script:widthDip = 260
 $script:blurRadius = 12.0
 $script:mode = 'always'
+$script:blendStyle = 'corner'
+$script:lblend = ''
 $script:hasImage = $false
+
+function Apply-BlendMask([string]$style) {
+  if ($style -eq $script:lblend) { return }
+  $script:lblend = $style
+  if ($style -eq 'top') {
+    # Top-down misty curtain dissolve
+    $m = [Windows.Media.LinearGradientBrush]::new()
+    $m.StartPoint = [Windows.Point]::new(0.5, 0)
+    $m.EndPoint = [Windows.Point]::new(0.5, 1)
+    $m.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(255, 255, 255, 255), 0.0))
+    $m.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(215, 255, 255, 255), 0.35))
+    $m.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(72, 255, 255, 255), 0.72))
+    $m.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(0, 255, 255, 255), 1.0))
+    $clip.OpacityMask = $m
+  } elseif ($style -eq 'full') {
+    # Full-height gentle right-edge feather (seamless horizontal merge into main pane)
+    $m = [Windows.Media.LinearGradientBrush]::new()
+    $m.StartPoint = [Windows.Point]::new(0, 0.5)
+    $m.EndPoint = [Windows.Point]::new(1, 0.5)
+    $m.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(245, 255, 255, 255), 0.0))
+    $m.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(220, 255, 255, 255), 0.68))
+    $m.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(90, 255, 255, 255), 0.88))
+    $m.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(0, 255, 255, 255), 1.0))
+    $clip.OpacityMask = $m
+  } else {
+    # QQ-Music-inspired two-axis top-left corner dissolve (rightward + downward)
+    $m = [Windows.Media.RadialGradientBrush]::new()
+    $m.GradientOrigin = [Windows.Point]::new(0.06, 0.04)
+    $m.Center = [Windows.Point]::new(0.10, 0.12)
+    $m.RadiusX = 0.96
+    $m.RadiusY = 0.84
+    $m.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(255, 255, 255, 255), 0.0))
+    $m.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(228, 255, 255, 255), 0.42))
+    $m.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(88, 255, 255, 255), 0.76))
+    $m.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Color]::FromArgb(0, 255, 255, 255), 1.0))
+    $clip.OpacityMask = $m
+  }
+}
+Apply-BlendMask 'corner'
 $script:shown = $false
 $script:lx = -99999; $script:ly = -99999; $script:lw = -1; $script:lh = -1; $script:lfw = -1; $script:lzoom = $false; $script:lblur = -1.0
 $script:curAlpha = 0.0
@@ -7496,6 +7549,9 @@ function Reload-State {
     $br = if ($null -ne $cfg.blur) { [double]$cfg.blur } else { 12.0 }
     $script:blurRadius = [Math]::Max(0.0, [Math]::Min(28.0, $br))
     $script:mode = if ($cfg.mode -eq 'home') { 'home' } else { 'always' }
+    $bs = if ($cfg.blendStyle -eq 'top' -or $cfg.blendStyle -eq 'full') { [string]$cfg.blendStyle } else { 'corner' }
+    $script:blendStyle = $bs
+    Apply-BlendMask $bs
 
     if ([Math]::Abs($script:blurRadius - $script:lblur) -gt 0.2) {
       $script:lblur = $script:blurRadius
@@ -7505,8 +7561,7 @@ function Reload-State {
       } else {
         $blurEffect.Radius = $script:blurRadius
         $img.Effect = $blurEffect
-        $pad = -[Math]::Ceiling($script:blurRadius * 1.15)
-        $img.Margin = [Windows.Thickness]::new($pad)
+        $img.Margin = [Windows.Thickness]::new(0)
       }
     }
 
@@ -7514,7 +7569,7 @@ function Reload-State {
     $fbPath = [string]$cfg.fallbackPath
     $imgStamp = if ($imgPath -and [IO.File]::Exists($imgPath)) { [IO.File]::GetLastWriteTimeUtc($imgPath).Ticks } else { 0 }
     $fbStamp = if ($fbPath -and [IO.File]::Exists($fbPath)) { [IO.File]::GetLastWriteTimeUtc($fbPath).Ticks } else { 0 }
-    $imgKey = "$imgPath|$imgStamp|$fbPath|$fbStamp|$($cfg.revision)"
+    $imgKey = "$imgPath|$imgStamp|$fbPath|$fbStamp"
     if ($imgKey -ne $script:lastImageKey) {
       $bmp = $null
       if ($imgPath -and !$imgPath.EndsWith('.svg', [StringComparison]::OrdinalIgnoreCase)) {
@@ -7574,40 +7629,31 @@ $timer.Add_Tick({
     $fullH = $gh / $wpfScale
 
     # Auto-adapt to window width & DPI; hide smoothly when Antigravity collapses the sidebar on narrow windows
-    if ($fullW -lt 760) {
-      if ($script:shown) {
-        $w.Opacity = 0; $script:curAlpha = 0.0
-        [void][SidebarHost]::ShowWindow($hwndSelf, 0)
-        $script:shown = $false
-      }
-      $timer.Interval = [TimeSpan]::FromMilliseconds(120)
-      return
-    }
-    $autoDip = [Math]::Max(216.0, [Math]::Min(272.0, $fullW * 0.178))
-    $sidePx = [Math]::Min([int][Math]::Round($autoDip * $dpi), [int]($gw * 0.34))
+    if (($script:pollCounter % 6) -eq 1) { Read-LayoutWidth }
+    $layoutWidth = if ($script:layoutWidth -gt 0) { $script:layoutWidth } else { $script:widthDip }
+    $sidePx = [Math]::Min([int][Math]::Round($layoutWidth * $dpi), [int]($gw * 0.6))
+    if ($fullW -lt 760) { $sidePx = 0 }
     $sideDip = $sidePx / $wpfScale
+    $barDip = [Math]::Round(46.0 * $dpi) / $wpfScale
 
     if (!$script:shown -or $script:lx -ne $gx -or $script:ly -ne $gy -or $script:lw -ne $sidePx -or $script:lh -ne $gh -or [Math]::Abs($script:lfw - $fullW) -gt 0.5 -or $script:lzoom -ne $zoomed) {
       $script:lx = $gx; $script:ly = $gy; $script:lw = $sidePx; $script:lh = $gh; $script:lfw = $fullW; $script:lzoom = $zoomed
       $clip.CornerRadius = if ($zoomed) { [Windows.CornerRadius]::new(0) } else { [Windows.CornerRadius]::new(8, 0, 0, 8) }
-      $w.Width = $sideDip
+      # One continuous surface, no paint inside the main view.
+      $bar = [Windows.Media.RectangleGeometry]::new([Windows.Rect]::new(0,0,$fullW,$barDip))
+      $left = [Windows.Media.RectangleGeometry]::new([Windows.Rect]::new(0,0,$sideDip,$fullH))
+      $shape = [Windows.Media.CombinedGeometry]::new([Windows.Media.GeometryCombineMode]::Union,$bar,$left)
+      $shape.Freeze()
+      $clip.Clip = $shape
+      $w.Width = $fullW
       $w.Height = $fullH
       $frame.Width = $fullW
       $frame.Height = $fullH
-      [void][SidebarHost]::SetWindowPos($hwndSelf, [IntPtr](-1), $gx, $gy, $sidePx, $gh, 0x0050)
+      [void][SidebarHost]::SetWindowPos($hwndSelf, [IntPtr](-1), $gx, $gy, $gw, $gh, 0x0050)
       $script:shown = $true
     }
 
     $target = $script:opacity
-    if ($target -gt 0.34) {
-      $pt = [SidebarHost+Pt]::new()
-      if ([SidebarHost]::GetCursorPos([ref]$pt)) {
-        if ($pt.X -ge $gx -and $pt.X -le ($gx + $sidePx) -and $pt.Y -ge $gy -and $pt.Y -le ($gy + $gh)) {
-          $target = [Math]::Min($target, 0.28)
-        }
-      }
-    }
-
     $diff = $target - $script:curAlpha
     if ([Math]::Abs($diff) -gt 0.008) {
       $script:curAlpha += [Math]::Sign($diff) * [Math]::Min(0.045, [Math]::Abs($diff))
@@ -7629,7 +7675,7 @@ $timer.Add_Tick({
 $timer.Interval = [TimeSpan]::FromMilliseconds(50)
 $timer.Start()
 $w.Add_Closed({ [Windows.Threading.Dispatcher]::CurrentDispatcher.BeginInvokeShutdown([Windows.Threading.DispatcherPriority]::Normal) })
-[Windows.Threading.Dispatcher]::Run()
+try { [Windows.Threading.Dispatcher]::Run() } finally { $guard.ReleaseMutex(); $guard.Dispose() }
 `;
 
 // src/engine.ts
@@ -40489,6 +40535,7 @@ function syncSidebarOverlay(meta3) {
   const width = typeof p.sidebarWidth === "number" ? Math.max(160, Math.min(440, Math.round(p.sidebarWidth))) : 260;
   const blur = typeof p.sidebarBlur === "number" ? Math.max(0, Math.min(28, Math.round(p.sidebarBlur))) : 12;
   const mode = p.sidebarMode === "home" ? "home" : "always";
+  const blendStyle = p.blendStyle === "top" || p.blendStyle === "full" ? p.blendStyle : "corner";
   const src = getActiveWallpaperSrc(meta3);
   const resolved = src ? resolveContainedAssetPath(src) : null;
   const imagePath = resolved && import_node_fs4.default.existsSync(resolved.absPath) ? resolved.absPath : "";
@@ -40500,6 +40547,7 @@ function syncSidebarOverlay(meta3) {
     width,
     blur,
     mode,
+    blendStyle,
     imagePath,
     fallbackPath,
     revision: ++sidebarRev
@@ -40530,6 +40578,7 @@ function preferences() {
     sidebarWidth,
     sidebarBlur,
     sidebarMode,
+    blendStyle: p.blendStyle === "top" || p.blendStyle === "full" ? p.blendStyle : "corner",
     bingDaily: Boolean(p.bingDaily),
     localFolder: typeof p.localFolder === "string" ? p.localFolder : "",
     shuffle: getShuffleConfig(p),
@@ -40610,6 +40659,7 @@ server.registerTool("app_studio_action", {
     width: external_exports.number().int().min(160).max(440).optional(),
     blur: external_exports.number().int().min(0).max(28).optional(),
     mode: external_exports.enum(["always", "home"]).optional(),
+    blendStyle: external_exports.enum(["corner", "top", "full"]).optional(),
     src: external_exports.string().max(200).optional(),
     url: external_exports.string().max(2048).optional(),
     folderPath: external_exports.string().max(500).optional(),
@@ -40624,7 +40674,7 @@ server.registerTool("app_studio_action", {
     snapshot: external_exports.string().max(12e4).optional()
   },
   _meta: { ui: { visibility: ["app"] } }
-}, async ({ action, id, topic, enabled, force, alpha, reading, order, opacity, width, blur, mode, src, url: url2, folderPath, title, base64: base643, intervalMinutes, pool, dayPresetId, nightPresetId, dayStartHour, nightStartHour, snapshot }) => {
+}, async ({ action, id, topic, enabled, force, alpha, reading, order, opacity, width, blur, mode, blendStyle, src, url: url2, folderPath, title, base64: base643, intervalMinutes, pool, dayPresetId, nightPresetId, dayStartHour, nightStartHour, snapshot }) => {
   try {
     let result = {};
     if (action === "sort") {
@@ -40919,7 +40969,8 @@ server.registerTool("app_studio_action", {
         ...opacity !== void 0 ? { sidebarOpacity: Math.max(0, Math.min(60, Math.round(opacity))) } : {},
         ...width !== void 0 ? { sidebarWidth: Math.max(160, Math.min(440, Math.round(width))) } : {},
         ...blur !== void 0 ? { sidebarBlur: Math.max(0, Math.min(28, Math.round(blur))) } : {},
-        ...mode !== void 0 ? { sidebarMode: mode } : {}
+        ...mode !== void 0 ? { sidebarMode: mode } : {},
+        ...blendStyle !== void 0 ? { blendStyle } : {}
       };
       if (opacity !== void 0 && opacity === 0) next.sidebarVeil = false;
       writeJsonAtomic(prefsFile, next);
