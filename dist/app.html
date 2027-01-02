@@ -623,12 +623,28 @@ button, input, select, textarea { font-family: inherit; }
 .toast.error { background: var(--err); color: #fff; }
 
 @media (max-width: 900px) {
-  .topbar { height: 56px; padding: 0 14px; gap: 10px; }
+  .topbar { height: 54px; padding: 0 12px; gap: 8px; }
   .brand-name { display: none; }
-  .main { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); padding: 6px 14px 14px; gap: 14px; }
-  .preview-col { order: -1; }
-  .stage { max-height: 24vh; }
+  .main { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); padding: 6px 12px 14px; gap: 12px; }
+  .preview-col { order: -1; min-width: 0; }
+  .stage { max-height: 22vh; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+}
+
+@media (max-width: 560px) {
+  .topbar { padding: 0 10px; gap: 6px; }
+  .brand { display: none; }
+  .pages button { padding: 0 8px; font-size: 14px; }
+  .upload-cta { height: 32px; padding: 0 10px; font-size: 13px; }
+  .icon-btn { height: 32px; width: 32px; font-size: 14px; }
+  .appearance button { height: 28px; padding: 0 7px; font-size: 12.5px; }
+  .quick-op { padding: 13px 14px; gap: 11px; }
+  .current-title { font-size: 15px; }
+  .save-scheme-btn { height: 30px; padding: 0 11px; font-size: 12.5px; }
+  .qo-lbl { min-width: 62px; font-size: 13.5px; }
+  .gallery-toolbar { flex-wrap: wrap; gap: 8px; }
+  .gallery-toolbar .search-row { max-width: none; flex: 1 1 100%; }
+  .chip { height: 31px; padding: 0 10px; font-size: 13.5px; }
 }
 </style>
 </head>
